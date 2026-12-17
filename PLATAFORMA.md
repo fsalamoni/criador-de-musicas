@@ -20,6 +20,8 @@ O serviço só aceita conexões do próprio computador e não tem login. Para ab
 
 ## Rodar no seu computador (com GPU)
 
+O modelo roda no computador; a interface é uma página web aberta no navegador desse computador. Com 16 GB de GPU e 32 GB de RAM a configuração padrão cabe com folga (o mínimo é 8 GB).
+
 ```sh
 git clone https://github.com/fsalamoni/criador-de-musicas
 cd criador-de-musicas
@@ -39,7 +41,7 @@ git merge upstream/main
 
 ## CI
 
-Os workflows herdados (`.github/workflows/`) compilam instaladores em macOS, Windows e Linux e foram **desativados** neste repositório privado para não gastar os minutos do GitHub Actions. Reative em *Actions* quando quiser gerar instaladores.
+Os workflows herdados (`.github/workflows/`) compilam instaladores em macOS, Windows e Linux e foram **desativados** enquanto o repositório era privado, para não gastar os minutos pagos do GitHub Actions. Em repositório público os minutos são gratuitos: reative cada workflow na aba *Actions*.
 
 ## Licenças
 
