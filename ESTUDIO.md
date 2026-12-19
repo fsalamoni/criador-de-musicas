@@ -19,9 +19,19 @@ A primeira separação instala o [audio-separator](https://github.com/nomadkarao
 | 1 | Mel-Band RoFormer de voz (Kimberley Jensen) | voz, instrumental | da comunidade: confira os termos antes de vender |
 | 2 | HT-Demucs 6 faixas (Meta), sobre o instrumental | bateria, baixo, guitarra, piano, outros | MIT |
 
-O que sobrar de voz no instrumental vai para *outros*, para nada se perder.
+*Outros* é a música menos as outras cinco faixas: o que os modelos não pegam (voz que vazou, efeitos) vai para lá, para nada se perder.
 
-O modelo de música continua carregado enquanto o separador roda. Se faltar memória na GPU, a separação recomeça na CPU, que é mais lenta. A velocidade ainda não foi medida numa GPU; registre aqui com a máquina quando medir.
+O modelo de música continua carregado enquanto o separador roda. Se faltar memória na GPU, a separação recomeça na CPU, que é mais lenta.
+
+Medido em 19/12/2026 numa RTX 5060 Ti 16 GB (Windows, torch 2.14 cu130), com o serviço ligado e o modelo de música na GPU, numa música de 312 s:
+
+| | Tempo |
+| --- | --- |
+| Instalar o separador (pip com cache) | 19 s |
+| Primeira separação, baixando os modelos (~970 MB) | 174 s |
+| Separações seguintes | 73 a 93 s (cerca de 4x mais rápido que a música) |
+
+Coube na GPU junto com o modelo de música (a placa chegou a 15,2–16,0 GB no total) e não precisou da CPU.
 
 As faixas ficam guardadas com a música (pasta `stems/`) e são reaproveitadas.
 

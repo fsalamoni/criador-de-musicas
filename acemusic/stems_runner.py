@@ -20,7 +20,8 @@ def stems(separator, model, source):
     separator.load_model(model_filename=model)
     found = {}
     for path in separator.separate(str(source)):
-        name = re.search(r"_\(([^)]+)\)_", Path(path).name).group(1).lower()
+        # The second pass keeps the first label: song_(Instrumental)_<model>_(Bass)_htdemucs_6s.flac
+        name = re.findall(r"_\(([^)]+)\)_", Path(path).name)[-1].lower()
         found[name] = Path(separator.output_dir) / Path(path).name
     return found
 
@@ -31,10 +32,7 @@ def main(source, output, models):
     vocals = first.pop("vocals")
     instrumental = next(iter(first.values()))
     second = stems(separator, INSTRUMENTS, instrumental)
-    # Vocal bleed left in the instrumental goes to "other", so the six stems still sum to the song.
-    other, rate = soundfile.read(second["other"], always_2d=True)
-    bleed, _ = soundfile.read(second.pop("vocals"), always_2d=True)
-    soundfile.write(second["other"], other + bleed[: len(other)], rate, subtype="PCM_24")
+    # The caller rebuilds "other" as the song minus the five named stems, vocal bleed included.
     result = {name: str(second[name]) for name in ("drums", "bass", "guitar", "piano", "other")}
     print(json.dumps(dict(result, vocals=str(vocals))))
 

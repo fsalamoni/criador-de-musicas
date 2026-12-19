@@ -17,7 +17,8 @@ import soundfile
 RATE = 48000
 STEMS = ("vocals", "drums", "bass", "guitar", "piano", "other")
 # The separator and its models are MIT (code, Demucs) or community weights; see ESTUDIO.md.
-PACKAGE = "audio-separator[cpu]==0.49.1"
+# audio-separator imports audioread without declaring it; librosa stopped bringing it in at 1.1.
+PACKAGES = ("audio-separator[cpu]==0.49.1", "audioread")
 RUNNER = Path(__file__).with_name("stems_runner.py")
 
 
@@ -34,15 +35,16 @@ def prepare(home):
         return python
     venv.create(Path(home) / "env", with_pip=True, clear=True)
     purelib = subprocess.run(
-        [str(python), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+        [str(python), "-X", "utf8", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     ).stdout.strip()
     # The runtime's CUDA PyTorch, NumPy and SciPy stay importable; pip only adds what is missing.
     Path(purelib, "acemusic-runtime.pth").write_text("\n".join(site.getsitepackages()) + "\n", encoding="utf-8")
     subprocess.run(
-        [str(python), "-m", "pip", "install", "--disable-pip-version-check", PACKAGE],
+        [str(python), "-m", "pip", "install", "--disable-pip-version-check", *PACKAGES],
         check=True,
         stdout=sys.stderr,
         stderr=sys.stderr,
@@ -52,13 +54,15 @@ def prepare(home):
 
 
 def _run(python, source, output, models):
-    command = [str(python), "-I", str(RUNNER), str(source), str(output), str(models)]
+    # UTF-8 both ways, so a path such as "Minhas músicas" survives the round trip on Windows.
+    command = [str(python), "-I", "-X", "utf8", str(RUNNER), str(source), str(output), str(models)]
+    text = {"capture_output": True, "text": True, "encoding": "utf-8", "check": False}
     # The return code is read below, so a failure is reported with the separator's own last line.
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    result = subprocess.run(command, **text)
     if result.returncode and "out of memory" in result.stderr.lower():
         # The resident song model leaves little GPU memory; the CPU is slower but always fits.
         cpu = dict(os.environ, CUDA_VISIBLE_DEVICES="")
-        result = subprocess.run(command, capture_output=True, text=True, check=False, env=cpu)
+        result = subprocess.run(command, **text, env=cpu)
     sys.stderr.write(result.stderr[-20000:])
     if result.returncode:
         lines = [line for line in result.stderr.splitlines() if line.strip()]
@@ -79,7 +83,14 @@ def separate(audio, directory, home, run=_run):
     scale = 0.5 / max(float(np.max(np.abs(audio))), 1e-9)
     soundfile.write(str(source), audio * scale, RATE, subtype="PCM_24")
     files = run(prepare(home), source, work, Path(home) / "models")
+    rest = audio.astype("float32")
     for name in STEMS:
+        if name == "other":
+            # Whatever the models left out (vocal bleed, effects) goes here, so the six stems sum to the song.
+            temporary = stems / "other.part.flac"
+            soundfile.write(str(temporary), rest, RATE, subtype="PCM_24")
+            temporary.replace(stems / "other.flac")
+            continue
         # The separator works at 44.1 kHz; bring each stem back onto the song's timeline.
         data, rate = soundfile.read(files[name], dtype="float32", always_2d=True)
         if rate != RATE:
@@ -89,6 +100,7 @@ def separate(audio, directory, home, run=_run):
             data = np.repeat(data, 2, axis=1)
         fitted = np.zeros_like(audio, dtype="float32")
         fitted[: min(len(data), len(audio))] = data[: len(audio)] / scale
+        rest = rest - fitted
         temporary = stems / f"{name}.part.flac"
         soundfile.write(str(temporary), fitted, RATE, subtype="PCM_24")
         temporary.replace(stems / f"{name}.flac")

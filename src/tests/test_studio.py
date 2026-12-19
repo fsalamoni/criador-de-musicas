@@ -14,15 +14,15 @@ from acemusic import audio_output, studio
 class Studio(unittest.TestCase):
     def test_stems_match_the_song_and_package_for_a_daw(self):
         rate = 48000
-        # A 1.0 peak: the separator hears it at 0.5, and the stems come back at twice its answer.
-        song = (1.0 * np.sin(2 * np.pi * 220 * np.arange(rate) / rate)).astype("float32")
+        # A 0.9 peak: the separator hears it at 0.5, and the stems come back at 1.8 times its answer.
+        song = (0.9 * np.sin(2 * np.pi * 220 * np.arange(rate) / rate)).astype("float32")
         audio = np.column_stack((song, song))
 
         def fake_separator(python, source, work, models):
             # The real separator answers at 44.1 kHz, a little short, mono for one stem.
             files = {}
             for index, name in enumerate(studio.STEMS):
-                data = np.full((44000, 1 if name == "bass" else 2), index / 10, dtype="float32")
+                data = np.full((44000, 1 if name == "bass" else 2), index / 200, dtype="float32")
                 files[name] = str(Path(work) / f"{name}.flac")
                 soundfile.write(files[name], data, 44100)
             return files
@@ -34,10 +34,15 @@ class Studio(unittest.TestCase):
             names = studio.separate(audio, folder, home, run=fake_separator)
             self.assertEqual(names, list(studio.STEMS))
             self.assertFalse((Path(folder) / "stems" / "work").exists())
+            total = np.zeros_like(audio, dtype="float64")
             for index, name in enumerate(names):
                 data, actual = soundfile.read(Path(folder) / "stems" / f"{name}.flac")
                 self.assertEqual((actual, data.shape), (rate, audio.shape))
-                self.assertAlmostEqual(data[rate // 2, 1], 2 * index / 10, places=2)
+                if name != "other":
+                    self.assertAlmostEqual(data[rate // 2, 1], 1.8 * index / 200, places=3)
+                total += data
+            # "other" takes whatever the named stems miss, so the six add back up to the song.
+            self.assertLess(np.max(np.abs(total - audio)), 1e-4)
             # A second request reuses the stems without running the separator.
             self.assertEqual(studio.separate(audio, folder, home, run=None), names)
 
