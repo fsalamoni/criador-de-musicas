@@ -310,6 +310,10 @@ Add `?lufs=-14` (any value from −30 to −6) for a delivery master: the same c
 | `GET /api/sessions/{id}/stems/{name}` | One stem, 48 kHz 24-bit FLAC, as long as the song |
 | `GET /api/sessions/{id}/stems/all.zip` | Every stem as 24-bit WAV, a Reaper project (`project.rpp`), the lyrics and `song.json` |
 
+### `POST /api/sessions/{id}/repaint`
+
+Body `{"start": S, "end": E, "seed": N}` (seconds; `seed` optional). ACE-Step 1.5 Turbo writes seconds S to E of a finished song again with its description and lyrics, and the reply is the whole song as FLAC, the rest of it untouched. The service unloads its resident models for the rewrite and reloads them afterwards, so it refuses while songs are queued and new songs wait meanwhile. Needs `acemusic download --model ace-step-1.5 --step-lm 0.6B`; see [ESTUDIO.md](../ESTUDIO.md).
+
 ### `GET /api/sessions/{id}/pcm?start=S&end=E`
 
 Raw samples S to E, for playing a song while it is generated. The body is 32-bit float, little-endian, stereo interleaved, at 48 kHz: 8 bytes per sample frame. A request covers at most 32 seconds (1 536 000 frames) and cannot go past the `end` of the last `audio` event.

@@ -568,6 +568,8 @@ class Executor:
             return options if op == "profile_options" else validate(data, options)
         if op == "profile":
             return self.measure_profile(data["id"], data.get("full", False), data.get("selection"))
+        if op == "repaint":
+            return self.repaint(data)
         if op == "wake":
             if self.info["readiness"] == "cold":
                 self.info["readiness"] = "warming"
@@ -705,6 +707,50 @@ class Executor:
         except Exception:
             worker.close()
             raise
+
+    def repaint(self, data):
+        """Lend the idle device to ACE-Step 1.5 for one section, then reload the resident models."""
+        from .audio_output import committed_pcm, write_audio
+
+        if self.thread:
+            self.thread.join()
+        directory = self.root / data["id"]
+        folder = self.root.parent / "repaint" / data["id"]
+        folder.mkdir(parents=True, exist_ok=True)
+        np.save(folder / "source.npy", np.array(committed_pcm(directory / "audio.f32")[: data["samples"]]))
+        request = dict(data["request"], source=str(folder / "source.npy"), out=str(folder / "result.npy"))
+        request["models"] = str(Path(self.args.models) / "step15")
+        (folder / "request.json").write_text(json.dumps(request), encoding="utf-8")
+        # ponytail: always unloads Flash (~2 min to reload); keep it resident if both ever fit the GPU.
+        restore = self.info["readiness"] == "ready"
+        if self.pipeline:
+            self.pipeline.close()
+            self.pipeline = None
+        try:
+            result = subprocess.run(
+                [sys.executable, "-m", "acemusic.repaint", str(folder / "request.json")],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env=child_environment(),
+                creationflags=NO_WINDOW,
+                check=False,
+            )
+            sys.stderr.write(result.stderr[-20000:])
+            if result.returncode:
+                lines = [line for line in result.stderr.splitlines() if line.strip()]
+                raise RuntimeError(f"Section rewrite failed: {lines[-1] if lines else result.returncode}")
+            write_audio(np.load(folder / "result.npy"), directory / data["file"], "flac")
+        finally:
+            for path in folder.iterdir():
+                path.unlink()
+            folder.rmdir()
+            if restore and not self.shutting_down.is_set():
+                self.info["readiness"] = "warming"
+                self.warmup_started = perf_counter()
+                self.warmup_finished = None
+                self.bootstrap()
+        return {"file": data["file"]}
 
     def measure_profile(self, run_id, full=False, selection=None):
         """Lend an idle device to the isolated measurement process, then restore its models."""
@@ -1031,6 +1077,7 @@ def main():
                 "score",
                 "stems",
                 "stems_zip",
+                "repaint",
                 "initialize",
                 "profile",
             }:

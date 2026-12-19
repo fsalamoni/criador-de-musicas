@@ -58,6 +58,8 @@ pub struct App {
     assigned_jobs: Mutex<Vec<String>>,
     closing: AtomicBool,
     restart: AtomicBool,
+    /// An engine operation has unloaded the resident models and holds the device.
+    lending: AtomicBool,
 }
 
 impl App {
@@ -190,7 +192,7 @@ impl App {
         }
         // The listener can still answer while the old executor shuts down.
         // Its intentional disconnect says nothing about the incoming model.
-        if self.restart.load(Ordering::Acquire) {
+        if self.restart.load(Ordering::Acquire) || self.lending.load(Ordering::Acquire) {
             info["readiness"] = json!("warming");
         }
         // Model capacity belongs to the internal executor contract, not the public HTTP schema.
@@ -201,12 +203,39 @@ impl App {
         Ok(info)
     }
 
+    /// Run one engine operation that unloads the resident models and reloads them after.
+    fn lend_device(&self, op: &str, data: Value) -> Result<Value> {
+        {
+            let _admission = self.admission.lock().unwrap();
+            self.require_ready()?;
+            if self.assigned.load(Ordering::Acquire)
+                || !self.current_group()?.is_empty()
+                || self
+                    .store
+                    .lock()
+                    .unwrap()
+                    .jobs()?
+                    .iter()
+                    .any(|job| job.enqueued)
+            {
+                bail!("Wait for queued songs to finish first");
+            }
+            self.lending.store(true, Ordering::Release);
+        }
+        let result = self.engine().call(op, data);
+        self.lending.store(false, Ordering::Release);
+        result
+    }
+
     fn require_ready(&self) -> Result<()> {
         if self.closing.load(Ordering::Acquire) {
             bail!("Service is shutting down");
         }
         if self.profiles.lock().unwrap().active() {
             bail!("A performance profile is running");
+        }
+        if self.lending.load(Ordering::Acquire) {
+            bail!("A section is being rewritten; try again in a few minutes");
         }
         match self.info.lock().unwrap()["readiness"].as_str() {
             Some("cold") => bail!("Load the resident models before generating"),
@@ -1135,6 +1164,7 @@ fn serve_once(
         assigned_jobs: Mutex::new(Vec::new()),
         closing: AtomicBool::new(false),
         restart: AtomicBool::new(false),
+        lending: AtomicBool::new(false),
     });
     let mut arguments = vec![
         "--out".into(),

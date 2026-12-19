@@ -1043,6 +1043,25 @@ fn session_route(
             ));
             return Ok(reply);
         }
+        ("POST", "repaint") => {
+            if !matches!(job.status.as_str(), "complete" | "stopped") || job.samples == 0 {
+                bail!("Wait until the song has finished");
+            }
+            let number = |name: &str| data[name].as_f64().with_context(|| format!("{name} must be a number"));
+            let (start, end) = (number("start")?, number("end")?);
+            let mut request = job.options.clone();
+            request["start"] = json!(start);
+            request["end"] = json!(end);
+            if let Some(seed) = data["seed"].as_u64() {
+                request["seed"] = json!(seed);
+            }
+            let filename = format!("repaint-{}.flac", new_id());
+            app.lend_device(
+                "repaint",
+                json!({"id": id, "samples": job.samples, "file": filename, "request": request}),
+            )?;
+            return Ok(Reply::file(directory.join(filename), "audio/flac", true));
+        }
         ("GET", stem) if stem.starts_with("stems/") => {
             let path = directory.join(format!("{stem}.flac"));
             if !path.is_file() {
@@ -1080,6 +1099,7 @@ pub(super) fn session_path(path: &str) -> Option<(&str, &str)> {
                     | "cover"
                     | "score"
                     | "stems"
+                    | "repaint"
             ) || action == "stems/all.zip"
                 || action
                     .strip_prefix("stems/")

@@ -1615,6 +1615,23 @@ $("form").addEventListener("submit",(e)=>{
   }
   startSong(extra);
 });
+// The model reads description and lyrics as one prompt of at most 4096 characters, the length
+// it was trained on; past that the end of the lyrics would be lost, so the form refuses it.
+const TEXT_LIMIT=4096;
+function textCount() {
+  const {caption,lyrics}=$("form").elements;
+  const used=[...caption.value.trim()].length+(lyrics.disabled?0:[...lyrics.value.trim()].length);
+  const values={used,max:TEXT_LIMIT,over:used-TEXT_LIMIT};
+  // data-i18n keeps the count right when the page language changes.
+  Object.assign($("text-count").dataset,{i18n:"compose.count",i18nValues:JSON.stringify(values)});
+  $("text-count").textContent=t("compose.count",values);
+  $("text-count").classList.toggle("over",used>TEXT_LIMIT);
+  lyrics.setCustomValidity(used>TEXT_LIMIT?t("compose.too_long",values):"");
+}
+// Once a second also catches text that drafts, prompts or retakes fill in without an input event.
+textCount();
+setInterval(textCount,1000);
+$("form").addEventListener("input",(event)=>{ if(["caption","lyrics"].includes(event.target.name)) textCount(); });
 // Use the same inputs for preview, generation and draft export.
 function formRequest(form) {
   const values=Object.fromEntries(new FormData(form));
@@ -1655,6 +1672,7 @@ async function startSong(extra={},preview=false) {
   for (const field of [form.elements.duration, form.elements.max_duration]) {
     if (field.validity.rangeOverflow) field.value = field.max;
   }
+  textCount();
   if(!form.reportValidity()) return;
   try {
     error("");

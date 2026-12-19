@@ -35,6 +35,18 @@ Coube na GPU junto com o modelo de música (a placa chegou a 15,2–16,0 GB no t
 
 As faixas ficam guardadas com a música (pasta `stems/`) e são reaproveitadas.
 
+## Refazer um trecho
+
+Preencha **Início** e **Fim** no Estúdio e clique **Refazer do início ao fim (ACE-Step 1.5)**. O [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) Turbo (MIT) escreve de novo só esse trecho, com a mesma descrição e letra, e o resto da gravação fica intacto, com transições de 50 ms nas emendas. A nova versão vai para a biblioteca ao lado da original; cada clique sorteia outra tentativa.
+
+- Precisa do ACE-Step 1.5 baixado uma vez: `acemusic download --model ace-step-1.5 --step-lm 0.6B`.
+- Os dois modelos não cabem juntos numa GPU de 16 GB, então o serviço tira o Flash da placa, refaz o trecho e carrega o Flash de novo (uns 2 minutos). Nesse meio-tempo nenhuma música nova começa, e o botão recusa se houver música na fila.
+- Ainda não testado numa GPU; registre aqui o tempo quando medir.
+
+## Tamanho do texto
+
+Descrição e letra juntas cabem em 4.096 caracteres, o tamanho com que o modelo foi treinado: passando disso, o fim da letra se perderia. O formulário mostra a contagem embaixo da letra e não envia acima do limite. Tags longas entre colchetes, como `[Vocal Rhythm: ...]`, gastam bastante desse espaço.
+
 ## API
 
 Ver [docs/API.md](docs/API.md#stems): `POST /api/sessions/{id}/stems`, `GET /api/sessions/{id}/stems/{faixa}`, `GET /api/sessions/{id}/stems/all.zip` e `?lufs=-14` nos downloads.

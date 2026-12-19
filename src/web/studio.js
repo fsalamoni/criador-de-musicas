@@ -298,22 +298,43 @@ async function download() {
   }
 }
 
-async function save() {
-  $("studio-save").disabled = true;
-  status(t("studio.rendering"));
+async function failed(response) {
+  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || String(response.status));
+  return response;
+}
+
+async function upload(body, type, name, done) {
+  const response = await failed(await fetch("/api/library/upload", {method: "POST", body, headers: {
+    "Content-Type": type, "X-Filename": encodeURIComponent(name),
+    "X-Workspace": encodeURIComponent(song.song?.workspace || "default")}}));
+  status(t(done));
+  uploaded(await response.json());
+}
+
+// Runs the given step with its button disabled, reporting errors in the studio status line.
+async function busy(id, text, step) {
+  $(id).disabled = true;
+  status(t(text));
   try {
-    const response = await fetch("/api/library/upload", {method: "POST", body: await render(), headers: {
-      "Content-Type": "audio/wav", "X-Filename": encodeURIComponent(mixName()),
-      "X-Workspace": encodeURIComponent(song.song?.workspace || "default")}});
-    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || String(response.status));
-    status(t("studio.saved"));
-    uploaded(await response.json());
+    await step();
   } catch (error) {
     status(serverText(error.message));
   } finally {
-    $("studio-save").disabled = false;
+    $(id).disabled = false;
   }
 }
+
+const save = () => busy("studio-save", "studio.rendering",
+  async () => upload(await render(), "audio/wav", mixName(), "studio.saved"));
+
+// ACE-Step 1.5 writes Start–End again; the new version joins the library beside the original.
+const repaint = () => busy("studio-repaint", "studio.repainting", async () => {
+  const start = number("studio-start", 0), end = number("studio-end", null);
+  const response = await failed(await fetch(`/api/sessions/${song.id}/repaint`, {method: "POST",
+    headers: {"Content-Type": "application/json"}, body: JSON.stringify({start, end, seed: Math.floor(Math.random() * 2 ** 32)})}));
+  const title = (song.song?.title || song.id.slice(0, 8)).replace(/[\\/:*?"<>|]/g, "_");
+  await upload(await response.blob(), "audio/flac", `${title} (${start}-${end} s).flac`, "studio.repainted");
+});
 
 // Called whenever the page shows a song or its status changes.
 export function showStudio(version, music) {
@@ -354,4 +375,5 @@ export function setupStudio(options) {
   for (const id of ["studio-start", "studio-end", "studio-fade-in", "studio-fade-out", "studio-compress"]) $(id).onchange = restart;
   $("studio-download").onclick = download;
   $("studio-save").onclick = save;
+  $("studio-repaint").onclick = repaint;
 }

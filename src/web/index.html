@@ -126,6 +126,7 @@
         </div>
         <label><span data-i18n="compose.caption">描述</span><textarea dir="auto" name="caption" rows="5" required data-i18n-attr="placeholder:compose.caption.placeholder"></textarea></label>
         <label><span data-i18n="compose.lyrics">歌词</span><textarea dir="auto" name="lyrics" rows="9" placeholder="[Verse]"></textarea></label>
+        <p id="text-count" class="text-count" aria-live="polite"></p>
         <div class="fields" id="audio-task-fields" hidden></div>
         <div class="switches" id="flash-output">
           <fieldset class="segment" id="yue2-plan" hidden disabled role="radiogroup" aria-label="YuE2 · ABC">
@@ -307,6 +308,7 @@
               <button id="studio-download" type="button" disabled data-i18n="studio.download">Download mix (WAV)</button>
               <button id="studio-save" type="button" disabled data-i18n="studio.save">Save mix to library</button>
               <a id="studio-zip" class="link" hidden data-i18n="studio.zip">Stems + Reaper project (ZIP)</a>
+              <button id="studio-repaint" type="button" data-i18n="studio.repaint">Rewrite Start–End (ACE-Step 1.5)</button>
             </div>
           </div>
         </details>
