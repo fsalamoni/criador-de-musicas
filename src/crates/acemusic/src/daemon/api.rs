@@ -881,9 +881,15 @@ fn session_route(
                 bail!("This version has no audio yet");
             }
             let filename = format!("export-{}.{}", new_id(), format);
+            // A delivery loudness for mastering; without it, the listening level.
+            let lufs = query
+                .get("lufs")
+                .map(|value| value.trim().parse::<f64>())
+                .transpose()
+                .context("lufs must be a number")?;
             app.engine().call(
                 "export",
-                json!({"id":id,"samples":job.samples,"format":format,"file":filename}),
+                json!({"id":id,"samples":job.samples,"format":format,"file":filename,"lufs":lufs}),
             )?;
             let mut reply = Reply::file(
                 directory.join(filename),
@@ -1009,11 +1015,49 @@ fn session_route(
                 result
             }
         }
+        ("GET", "stems") => json!({"stems": STEMS
+            .iter()
+            .filter(|name| directory.join("stems").join(format!("{name}.flac")).is_file())
+            .collect::<Vec<_>>()}),
+        ("POST", "stems") => {
+            if !matches!(job.status.as_str(), "complete" | "stopped") || job.samples == 0 {
+                bail!("Wait until the song has finished");
+            }
+            app.engine()
+                .call("stems", json!({"id": id, "samples": job.samples}))?
+        }
+        ("GET", "stems/all.zip") => {
+            let filename = format!("stems-{}.zip", new_id());
+            let title = job.song["title"].as_str().unwrap_or(&id[..8]).to_string();
+            app.engine().call(
+                "stems_zip",
+                json!({"id": id, "file": filename, "options": job.options, "title": title}),
+            )?;
+            let mut reply = Reply::file(directory.join(filename), "application/zip", true);
+            let encoded =
+                percent_encoding::utf8_percent_encode(&title, percent_encoding::NON_ALPHANUMERIC);
+            reply.download = Some(format!(
+                "attachment; filename=\"acemusic-{}-stems.zip\"; filename*=UTF-8''{}-stems.zip",
+                &id[..8],
+                encoded
+            ));
+            return Ok(reply);
+        }
+        ("GET", stem) if stem.starts_with("stems/") => {
+            let path = directory.join(format!("{stem}.flac"));
+            if !path.is_file() {
+                bail!("Separate the song into stems first");
+            }
+            return Ok(Reply::file(path, "audio/flac", false));
+        }
         ("GET", _) => job.public(),
         _ => bail!("Not found"),
     };
     Reply::json(json)
 }
+
+/// The studio's stems, in mixer order; acemusic/studio.py writes them.
+const STEMS: [&str; 6] = ["vocals", "drums", "bass", "guitar", "piano", "other"];
 
 /// The same routes accepted by server.SESSION_PATH, shared with the loopback proxy.
 pub(super) fn session_path(path: &str) -> Option<(&str, &str)> {
@@ -1035,7 +1079,11 @@ pub(super) fn session_path(path: &str) -> Option<(&str, &str)> {
                     | "song"
                     | "cover"
                     | "score"
-            ) =>
+                    | "stems"
+            ) || action == "stems/all.zip"
+                || action
+                    .strip_prefix("stems/")
+                    .is_some_and(|name| STEMS.contains(&name)) =>
         {
             (id, action)
         }

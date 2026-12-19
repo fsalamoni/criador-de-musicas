@@ -4,6 +4,7 @@ import {Score} from "/score.js";
 import {applyStatic, language, languageNames, languages, serverText, setLanguage, t} from "/i18n.js";
 import {savePrompt, setupPrompts} from "/prompts.js";
 import {setupProfile} from "/profile.js";
+import {setupStudio, showStudio} from "/studio.js";
 
 const $ = (id) => document.getElementById(id);
 const STATES = ["idle","queued","running","pausing","paused","stopped","complete","failed"];
@@ -177,6 +178,7 @@ function showScoreActions() {
   if(scoreTranscribed) $("score-retake").disabled=true;
   $("score-audio").disabled=wholeSongModel()||!modelReady||!(own||(score.edited&&score.source));
   $("song-score").disabled=!active||active.status!=="complete";
+  showStudio(active, !nonMusic&&!planOnly(active));
   showGenerate();
 }
 // Only score-based covers wait for transcription.
@@ -2464,8 +2466,11 @@ try {
 // Download format: FLAC unless the listener picked another one before.
 function setDownloadFormat(format){
   $("download-format").value=format;
-  if ($("download").dataset.session) $("download").href=`/api/sessions/${$("download").dataset.session}/${format}`;
+  const lufs=$("download-master").value;
+  if ($("download").dataset.session) $("download").href=`/api/sessions/${$("download").dataset.session}/${format}`+(lufs?`?lufs=${lufs}`:"");
 }
+$("download-master").addEventListener("change",()=>setDownloadFormat($("download-format").value));
+setupStudio({t,serverText,uploaded:(version)=>{ loadHistory(); autoplay=false; openVersion(version); }});
 $("download-format").addEventListener("change",(event)=>{
   try { localStorage.setItem("download-format",event.target.value); } catch (error) {}
   setDownloadFormat(event.target.value);

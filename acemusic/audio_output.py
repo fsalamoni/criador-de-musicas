@@ -12,6 +12,8 @@ RATE = 48000
 BLOCK = RATE * 4
 HOP = RATE // 10
 TARGET_LUFS = -16.0
+# Delivery targets: -14 streaming, -16 podcast, -23 broadcast (EBU R128).
+MASTER_LUFS = (-30.0, -6.0)
 # BS.1770 K-weighting, at the decoder's fixed 48 kHz sample rate.
 K_WEIGHT = np.array(
     [
@@ -72,7 +74,7 @@ def _listening_samples(audio, start, end):
     return result
 
 
-def track_gain(audio):
+def track_gain(audio, target=TARGET_LUFS):
     """Gate overlapping 400 ms K-weighted blocks and return one stereo gain."""
     if not len(audio):
         return 1.0
@@ -92,16 +94,17 @@ def track_gain(audio):
         return 1.0
     gated = audible[audible >= audible.mean() * 0.1]
     loudness = -0.691 + 10 * np.log10(gated.mean())
-    return float(10 ** ((TARGET_LUFS - loudness) / 20))
+    return float(10 ** ((target - loudness) / 20))
 
 
-def soft_clip(audio):
+def soft_clip(audio, ceiling=-0.01):
     """Apply the audition's oversampled exponential knee, then bound output samples."""
     if not len(audio):
         return audio
     up = resample_poly(audio, 4, 1, axis=0, window=FIR)
-    threshold = 10 ** (-0.01 / 20)
-    knee = 10 ** (-2 / 20)
+    threshold = 10 ** (ceiling / 20)
+    # The knee starts 1.99 dB under the ceiling: -2 dBFS for the default listening output.
+    knee = 10 ** ((ceiling - 1.99) / 20)
     room = threshold - knee
     mag = np.abs(up)
     above = mag > knee
@@ -109,11 +112,20 @@ def soft_clip(audio):
     return resample_poly(up, 1, 4, axis=0, window=FIR).clip(-1, 1)
 
 
-def processed_range(audio, start, end, gain):
+def processed_range(audio, start, end, gain, ceiling=-0.01):
     """Include both filter tails so separate output ranges share a continuous waveform."""
     left = max(0, start - CONTEXT)
     samples = _listening_samples(audio, left, min(len(audio), end + CONTEXT)) * np.float32(gain)
-    return soft_clip(samples)[start - left : end - left]
+    return soft_clip(samples, ceiling)[start - left : end - left]
+
+
+def master(audio, lufs):
+    """Gain and peak ceiling for an export: the listening level, or a delivery loudness at -1 dBTP."""
+    if lufs is None:
+        return track_gain(audio), -0.01
+    if not MASTER_LUFS[0] <= lufs <= MASTER_LUFS[1]:
+        raise ValueError(f"Loudness must be between {MASTER_LUFS[0]} and {MASTER_LUFS[1]} LUFS")
+    return track_gain(audio, lufs), -1.0
 
 
 def write_pcm_range(audio, destination, start, end, gain=None):
@@ -137,9 +149,9 @@ def write_pcm_range(audio, destination, start, end, gain=None):
         raise
 
 
-def write_wav(audio, destination):
+def write_wav(audio, destination, lufs=None):
     """Publish a complete 24-bit listening WAV atomically and return its applied gain."""
-    gain = track_gain(audio)
+    gain, ceiling = master(audio, lufs)
     destination = Path(destination)
     with NamedTemporaryFile(dir=destination.parent, delete=False) as temporary:
         path = Path(temporary.name)
@@ -147,7 +159,7 @@ def write_wav(audio, destination):
         with wave.open(str(path), "wb") as output:
             output.setparams((2, 3, RATE, 0, "NONE", "not compressed"))
             for start in range(0, len(audio), BLOCK):
-                chunk = processed_range(audio, start, min(start + BLOCK, len(audio)), gain)
+                chunk = processed_range(audio, start, min(start + BLOCK, len(audio)), gain, ceiling)
                 ints = np.rint(chunk * 8388608).clip(-8388608, 8388607).astype("<i4")
                 output.writeframesraw(ints.view(np.uint8).reshape(-1, 4)[:, :3].tobytes())
         path.replace(destination)
@@ -156,15 +168,15 @@ def write_wav(audio, destination):
     return gain
 
 
-def write_audio(audio, destination, kind):
-    """Write the listening master in one of FORMATS and return its applied gain."""
+def write_audio(audio, destination, kind, lufs=None):
+    """Write the listening master, or one at a delivery loudness, in one of FORMATS; return its gain."""
     settings = FORMATS[kind][1]
     if settings is None:
-        return write_wav(audio, destination)
-    gain = track_gain(audio)
+        return write_wav(audio, destination, lufs)
+    gain, ceiling = master(audio, lufs)
     with soundfile.SoundFile(str(destination), "w", samplerate=RATE, channels=2, **settings) as output:
         for start in range(0, len(audio), BLOCK):
-            output.write(processed_range(audio, start, min(start + BLOCK, len(audio)), gain))
+            output.write(processed_range(audio, start, min(start + BLOCK, len(audio)), gain, ceiling))
     return gain
 
 

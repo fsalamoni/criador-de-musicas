@@ -835,8 +835,16 @@ class Executor:
         )
         if op == "export":
             path = directory / data["file"]
-            write_audio(audio, path, data["format"])
+            write_audio(audio, path, data["format"], data.get("lufs"))
             return {"file": path.name}
+        if op == "stems":
+            from .studio import separate
+
+            return {"stems": separate(audio, directory, self.root.parent / "stems")}
+        if op == "stems_zip":
+            from .studio import stems_zip
+
+            return stems_zip(directory, directory / data["file"], data["options"], data["title"])
         if op == "pcm":
             gain = self._playback_gain(recording, audio) if data["track"] and len(audio) else None
             path = directory / data["file"]
@@ -1021,6 +1029,8 @@ def main():
                 "export",
                 "cover",
                 "score",
+                "stems",
+                "stems_zip",
                 "initialize",
                 "profile",
             }:

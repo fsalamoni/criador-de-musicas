@@ -299,6 +299,17 @@ The song as a file: 48 kHz stereo, loudness-matched to −16 LUFS. It works for 
 curl -s $ACE/api/sessions/$ID/mp3 -o song.mp3
 ```
 
+Add `?lufs=-14` (any value from −30 to −6) for a delivery master: the same chain normalized to that loudness, with peaks held under −1 dBTP. Common targets are −14 for streaming, −16 for podcasts and −23 for broadcast.
+
+### Stems
+
+| Request | Reply |
+| --- | --- |
+| `POST /api/sessions/{id}/stems` | Splits a finished song into `vocals`, `drums`, `bass`, `guitar`, `piano` and `other`, and replies `{"stems": [...]}`. The first call installs the separator; see [ESTUDIO.md](../ESTUDIO.md). Later calls reuse the stems. |
+| `GET /api/sessions/{id}/stems` | The stems already made: `{"stems": [...]}` |
+| `GET /api/sessions/{id}/stems/{name}` | One stem, 48 kHz 24-bit FLAC, as long as the song |
+| `GET /api/sessions/{id}/stems/all.zip` | Every stem as 24-bit WAV, a Reaper project (`project.rpp`), the lyrics and `song.json` |
+
 ### `GET /api/sessions/{id}/pcm?start=S&end=E`
 
 Raw samples S to E, for playing a song while it is generated. The body is 32-bit float, little-endian, stereo interleaved, at 48 kHz: 8 bytes per sample frame. A request covers at most 32 seconds (1 536 000 frames) and cannot go past the `end` of the last `audio` event.

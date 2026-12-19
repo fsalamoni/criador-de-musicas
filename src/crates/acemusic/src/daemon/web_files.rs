@@ -1,7 +1,7 @@
 //! The web page's files, compiled into the program, and a version that changes when any of them does.
 
 /// Every file `static_file` serves.
-const STATIC_PATHS: [&str; 23] = [
+const STATIC_PATHS: [&str; 24] = [
     "/",
     "/app.js",
     "/stage-timeline.js",
@@ -20,6 +20,7 @@ const STATIC_PATHS: [&str; 23] = [
     "/step-examples.LICENSE",
     "/wsb.json",
     "/prompts.js",
+    "/studio.js",
     "/abcjs.js",
     "/model-picker.css",
     "/ace-step.png",
@@ -121,6 +122,10 @@ pub(super) fn static_file(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/prompts.js" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../../web/prompts.js"),
+        ),
+        "/studio.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/studio.js"),
         ),
         "/abcjs.js" => (
             "text/javascript; charset=utf-8",
