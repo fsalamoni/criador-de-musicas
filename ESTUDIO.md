@@ -39,6 +39,7 @@ As faixas ficam guardadas com a música (pasta `stems/`) e são reaproveitadas.
 
 Preencha **Início** e **Fim** no Estúdio e clique **Refazer do início ao fim (ACE-Step 1.5)**. O [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) Turbo (MIT) escreve de novo só esse trecho, com a mesma descrição e letra, e o resto da gravação fica intacto, com transições de 50 ms nas emendas. A nova versão vai para a biblioteca ao lado da original; cada clique sorteia outra tentativa.
 
+- **Estender**: com Fim depois do fim da música (até 600 s no total), o mesmo botão continua a música a partir do Início. Ponha o Início alguns segundos antes do fim atual, para o modelo ouvir de onde continuar.
 - Precisa do ACE-Step 1.5 baixado uma vez: `acemusic download --model ace-step-1.5 --step-lm 0.6B`.
 - Os dois modelos não cabem juntos numa GPU de 16 GB, então o serviço tira o Flash da placa, refaz o trecho e carrega o Flash de novo (uns 2 minutos). Nesse meio-tempo nenhuma música nova começa, e o botão recusa se houver música na fila.
 - Ainda não testado numa GPU; registre aqui o tempo quando medir.

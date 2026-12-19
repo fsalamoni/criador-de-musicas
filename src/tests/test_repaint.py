@@ -25,7 +25,9 @@ class Repaint(unittest.TestCase):
 
     def test_section_must_lie_inside_the_song(self):
         self.assertEqual(repaint.section({"start": 1, "end": 4}, 10), (1.0, 4.0))
-        for start, end in ((4, 2), (-1, 3), (2, 11), (2, 2.5)):
+        # End past the song extends it, up to 600 s.
+        self.assertEqual(repaint.section({"start": 8, "end": 40}, 10), (8.0, 40.0))
+        for start, end in ((4, 2), (-1, 3), (11, 20), (2, 601), (2, 2.5)):
             with self.assertRaises(ValueError):
                 repaint.section({"start": start, "end": end}, 10)
 

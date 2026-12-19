@@ -13,12 +13,14 @@ import numpy as np
 
 RATE = 48000
 FADE = RATE // 20  # 50 ms crossfades at both seams
+LONGEST = 600  # seconds, as for a new song
 
 
 def section(request, seconds):
+    """Start–End inside the song, or past its end to extend it (up to LONGEST seconds in all)."""
     start, end = float(request["start"]), float(request["end"])
-    if not 0 <= start < end <= seconds:
-        raise ValueError(f"The section must lie inside the song (0 to {seconds:.1f} s)")
+    if not 0 <= start < end <= max(seconds, LONGEST) or start > seconds:
+        raise ValueError(f"Start must lie inside the song (0 to {seconds:.1f} s) and End at most {LONGEST} s")
     if end - start < 1:
         raise ValueError("The section must be at least 1 second long")
     return start, end
@@ -46,6 +48,8 @@ def main(path):
     request = json.loads(Path(path).read_text(encoding="utf-8"))
     original = np.load(request["source"])
     start, end = section(request, len(original) / RATE)
+    # An End past the song extends it: the model continues from the music before Start.
+    original = np.pad(original, ((0, max(0, round(end * RATE) - len(original))), (0, 0)))
 
     import torch
 
