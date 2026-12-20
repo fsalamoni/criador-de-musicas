@@ -42,7 +42,8 @@ Preencha **Início** e **Fim** no Estúdio e clique **Refazer do início ao fim 
 - **Estender**: com Fim depois do fim da música (até 600 s no total), o mesmo botão continua a música a partir do Início. Ponha o Início alguns segundos antes do fim atual, para o modelo ouvir de onde continuar.
 - Precisa do ACE-Step 1.5 baixado uma vez: `acemusic download --model ace-step-1.5 --step-lm 0.6B`.
 - Os dois modelos não cabem juntos numa GPU de 16 GB, então o serviço tira o Flash da placa, refaz o trecho e carrega o Flash de novo (uns 2 minutos). Nesse meio-tempo nenhuma música nova começa, e o botão recusa se houver música na fila.
-- Ainda não testado numa GPU; registre aqui o tempo quando medir.
+- O modelo ouve só o trecho e 30 s de cada lado; o resto da música não passa por ele, e o volume volta ao do original.
+- Medido numa RTX 5060 Ti 16 GB (Windows, 20/12/2026): estender uma música de 60 s até 80 s levou 140 s. Refazer 15 s de uma música de 5:12 levou 17 minutos quando a música inteira ia para o modelo (~28 GB, além da placa); com a janela de 30 s isso caiu para a ordem do estender, a confirmar.
 
 ## Tamanho do texto
 
