@@ -1055,10 +1055,15 @@ fn session_route(
             if let Some(seed) = data["seed"].as_u64() {
                 request["seed"] = json!(seed);
             }
+            // ACE-Step 1.5 runs in its own environment (diffusers), not in Flash's.
+            let python = acemusic::runtime::Profile::Step15
+                .preferred()
+                .python()
+                .context("ACE-Step 1.5 is not installed: run acemusic download --model ace-step-1.5 --step-lm 0.6B")?;
             let filename = format!("repaint-{}.flac", new_id());
             app.lend_device(
                 "repaint",
-                json!({"id": id, "samples": job.samples, "file": filename, "request": request}),
+                json!({"id": id, "samples": job.samples, "file": filename, "request": request, "python": python}),
             )?;
             return Ok(Reply::file(directory.join(filename), "audio/flac", true));
         }

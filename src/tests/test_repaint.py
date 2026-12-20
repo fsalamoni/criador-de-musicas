@@ -31,6 +31,18 @@ class Repaint(unittest.TestCase):
             with self.assertRaises(ValueError):
                 repaint.section({"start": start, "end": end}, 10)
 
+    def test_window_and_level(self):
+        # 30 s of context either side, clipped to the song (or to End when extending).
+        self.assertEqual(repaint.window(312, 30, 45), (0.0, 75))
+        self.assertEqual(repaint.window(312, 100, 115), (70, 145))
+        self.assertEqual(repaint.window(60, 50, 80), (20, 80))
+        rate = repaint.RATE
+        original = np.random.default_rng(1).standard_normal((10 * rate, 2)).astype(np.float32)
+        quieter = original * 0.7
+        quieter[2 * rate : 5 * rate] = 9  # the new section does not count
+        self.assertAlmostEqual(repaint.level(original, quieter, 2.0, 5.0), 1 / 0.7, places=4)
+        self.assertEqual(repaint.level(original, quieter, 0.0, 9.5), 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

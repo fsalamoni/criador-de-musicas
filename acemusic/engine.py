@@ -729,7 +729,7 @@ class Executor:
             self.pipeline = None
         try:
             result = subprocess.run(
-                [sys.executable, "-m", "acemusic.repaint", str(folder / "request.json")],
+                [data.get("python") or sys.executable, "-I", "-m", "acemusic.repaint", str(folder / "request.json")],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
