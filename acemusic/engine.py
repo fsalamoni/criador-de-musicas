@@ -313,6 +313,7 @@ class Executor:
                     music=True,
                     seed=831001,
                     duration=frames / FRAME_RATE,
+                    max_duration=frames / FRAME_RATE,
                     fixed_window=self.args.fixed_window,
                 )
             )
@@ -693,7 +694,7 @@ class Executor:
         worker = self.pipeline.open_lm(bits)
         try:
             preset = json.loads((Path(__file__).parent / "data" / "warmup.json").read_text())
-            options = validate_options(dict(preset, abc=False, music=True, seed=831001, duration=1.28))
+            options = validate_options(dict(preset, abc=False, music=True, seed=831001, duration=1.28, max_duration=1.28))
             with TemporaryDirectory(prefix="lm-warmup-", dir=self.root.parent) as folder:
                 worker.send(dict(options=options, state=None, cancel=str(Path(folder) / "cancel")))
                 while True:
