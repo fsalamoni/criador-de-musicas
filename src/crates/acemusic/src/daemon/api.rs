@@ -1023,8 +1023,8 @@ fn session_route(
             if !matches!(job.status.as_str(), "complete" | "stopped") || job.samples == 0 {
                 bail!("Wait until the song has finished");
             }
-            app.engine()
-                .call("stems", json!({"id": id, "samples": job.samples}))?
+            // The separator shares the GPU: running beside a generation can run either out of memory.
+            app.lend_device("stems", json!({"id": id, "samples": job.samples}))?
         }
         ("GET", "stems/all.zip") => {
             let filename = format!("stems-{}.zip", new_id());

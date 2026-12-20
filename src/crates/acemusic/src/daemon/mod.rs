@@ -203,7 +203,7 @@ impl App {
         Ok(info)
     }
 
-    /// Run one engine operation that unloads the resident models and reloads them after.
+    /// Run one engine operation that needs the GPU to itself: no song runs or starts meanwhile.
     fn lend_device(&self, op: &str, data: Value) -> Result<Value> {
         {
             let _admission = self.admission.lock().unwrap();
@@ -235,7 +235,7 @@ impl App {
             bail!("A performance profile is running");
         }
         if self.lending.load(Ordering::Acquire) {
-            bail!("A section is being rewritten; try again in a few minutes");
+            bail!("The studio is using the GPU; try again in a few minutes");
         }
         match self.info.lock().unwrap()["readiness"].as_str() {
             Some("cold") => bail!("Load the resident models before generating"),

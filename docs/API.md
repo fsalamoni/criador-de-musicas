@@ -198,9 +198,9 @@ curl -s -X POST $ACE/api/sessions -d '{
 | --- | --- | --- |
 | `caption` | text | What the song should sound like: style, instruments, mood, voice, tempo |
 | `lyrics` | text | Lyrics with section tags such as `[Verse]`; empty for an instrumental |
-| `duration` | seconds | Omit for automatic length. ACE-Step and YuE2 also accept `-1`. Flash accepts 0.08–600 seconds, YuE2 accepts 1–360 whole seconds, ACE-Step 1.5 accepts 10–600 and 1.0 accepts 10–240. |
+| `duration` | seconds | Omit for automatic length. On Flash it is the length the plan aims for, not a cut: the song ends when the model ends it, so the lyrics are never cut off (use `max_duration` for a hard stop). ACE-Step and YuE2 also accept `-1`. Flash accepts 0.08–600 seconds, YuE2 accepts 1–360 whole seconds, ACE-Step 1.5 accepts 10–600 and 1.0 accepts 10–240. |
 | `yue2_cot` | text | Native YuE2 only. `full` plans melody and chords, `melody` plans just the melody, and `off` skips ABC. Defaults to `full` for new songs and `melody` with a supplied score. A score requires `full` or `melody`. |
-| `max_duration` | seconds | Upper limit; a smaller `max_duration` also limits `duration` |
+| `max_duration` | seconds | Upper limit, a hard stop (600 when omitted); a smaller `max_duration` also limits `duration` |
 | `seed` | integer | Sampling seed. Missing or negative: the service draws one and reports it in `options.seed`. |
 | `abc` | boolean | `true`: write a score before the music |
 | `music` | boolean | `false`: write the score only, no audio |

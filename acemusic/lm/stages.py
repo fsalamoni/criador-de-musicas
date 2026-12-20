@@ -414,8 +414,10 @@ class LMStages:
             later_user = contract.prepare_user_prompt(o["plan_caption"], o["lyrics"])
         later_chat = contract.build_chat_prompt(later_user + f"\n\n# Reference\nnone\nuse_abc: {str(o['abc']).lower()}")
         # Recompute on resume as well: older sessions stored the planner's estimate as a limit.
+        # duration is the length the plan aims for, not a cut: the song ends when the model ends it,
+        # so the lyrics are never cut off. Only max_duration (or 600 s) stops it.
         maximum = o.get("max_duration") or contract.MAX_DURATION_SECONDS
-        state["music_limit"] = contract.code_generation_budget(o.get("duration") or maximum)
+        state["music_limit"] = contract.code_generation_budget(maximum)
         state["music_id_range"] = [self.first, self.last]
         if "abc_cut" in state:
             # Keep original model IDs. An ABC boundary may fall inside a text token.
