@@ -1632,6 +1632,12 @@ function textCount() {
 textCount();
 setInterval(textCount,1000);
 $("form").addEventListener("input",(event)=>{ if(["caption","lyrics"].includes(event.target.name)) textCount(); });
+// DiT steps the person chose stay for the next visit: 50 sounds cleaner than 16, at little extra time.
+{
+  const steps=$("form").elements.steps;
+  if(stored("dit-steps")) steps.value=stored("dit-steps");
+  steps.addEventListener("change",()=>store("dit-steps",steps.value));
+}
 // Use the same inputs for preview, generation and draft export.
 function formRequest(form) {
   const values=Object.fromEntries(new FormData(form));

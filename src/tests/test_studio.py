@@ -1,6 +1,7 @@
 """Stems land on the song's 48 kHz timeline, and mastered exports meet their loudness and ceiling."""
 
 from pathlib import Path
+import site
 from tempfile import TemporaryDirectory
 import unittest
 import zipfile
@@ -30,7 +31,7 @@ class Studio(unittest.TestCase):
         with TemporaryDirectory() as folder:
             home = Path(folder) / "stems-home"
             (home / "env").mkdir(parents=True)
-            (home / "env" / "ready").touch()
+            (home / "env" / "ready").write_text("\n".join(site.getsitepackages()) + "\n", encoding="utf-8")
             names = studio.separate(audio, folder, home, run=fake_separator)
             self.assertEqual(names, list(studio.STEMS))
             self.assertFalse((Path(folder) / "stems" / "work").exists())

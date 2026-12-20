@@ -31,7 +31,9 @@ def prepare(home):
     """Create the separator's environment once; it sees this runtime's PyTorch instead of a second copy."""
     python = environment_python(home)
     ready = Path(home) / "env" / "ready"
-    if ready.exists():
+    # A new build installs a new runtime: an environment that points at the old one is rebuilt.
+    paths = "\n".join(site.getsitepackages()) + "\n"
+    if ready.exists() and ready.read_text(encoding="utf-8") == paths:
         return python
     venv.create(Path(home) / "env", with_pip=True, clear=True)
     purelib = subprocess.run(
@@ -42,14 +44,14 @@ def prepare(home):
         encoding="utf-8",
     ).stdout.strip()
     # The runtime's CUDA PyTorch, NumPy and SciPy stay importable; pip only adds what is missing.
-    Path(purelib, "acemusic-runtime.pth").write_text("\n".join(site.getsitepackages()) + "\n", encoding="utf-8")
+    Path(purelib, "acemusic-runtime.pth").write_text(paths, encoding="utf-8")
     subprocess.run(
         [str(python), "-m", "pip", "install", "--disable-pip-version-check", *PACKAGES],
         check=True,
         stdout=sys.stderr,
         stderr=sys.stderr,
     )
-    ready.touch()
+    ready.write_text(paths, encoding="utf-8")
     return python
 
 
