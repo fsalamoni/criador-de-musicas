@@ -88,7 +88,7 @@ def main(path):
         pipe, params = load_audio(Path(request["models"]), "turbo", None)
     except (FileNotFoundError, OSError) as error:
         raise RuntimeError(
-            "ACE-Step 1.5 is not downloaded: run acemusic download --model ace-step-1.5 --step-lm 0.6B"
+            "ACE-Step 1.5 is not downloaded: run acemusic setup --model ace-step-1.5 --step-lm 0.6B --step-dit turbo"
         ) from error
     generator = torch.Generator(device="cpu").manual_seed(int(request.get("seed", 0)))
     source = torch.from_numpy(np.ascontiguousarray(clip.T))

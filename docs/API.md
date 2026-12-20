@@ -312,7 +312,7 @@ Add `?lufs=-14` (any value from −30 to −6) for a delivery master: the same c
 
 ### `POST /api/sessions/{id}/repaint`
 
-Body `{"start": S, "end": E, "seed": N}` (seconds; `seed` optional). ACE-Step 1.5 Turbo writes seconds S to E of a finished song again with its description and lyrics, and the reply is the whole song as FLAC, the rest of it untouched. An E past the song's end (at most 600) extends it from S. The service unloads its resident models for the rewrite and reloads them afterwards, so it refuses while songs are queued and new songs wait meanwhile. Needs `acemusic download --model ace-step-1.5 --step-lm 0.6B`; see [ESTUDIO.md](../ESTUDIO.md).
+Body `{"start": S, "end": E, "seed": N}` (seconds; `seed` optional). ACE-Step 1.5 Turbo writes seconds S to E of a finished song again with its description and lyrics, and the reply is the whole song as FLAC, the rest of it untouched. An E past the song's end (at most 600) extends it from S. The service unloads its resident models for the rewrite and reloads them afterwards, so it refuses while songs are queued and new songs wait meanwhile. Needs `acemusic setup --model ace-step-1.5 --step-lm 0.6B --step-dit turbo`; see [ESTUDIO.md](../ESTUDIO.md).
 
 ### `GET /api/sessions/{id}/pcm?start=S&end=E`
 

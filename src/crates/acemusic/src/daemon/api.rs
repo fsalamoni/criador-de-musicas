@@ -1059,7 +1059,7 @@ fn session_route(
             let python = acemusic::runtime::Profile::Step15
                 .preferred()
                 .python()
-                .context("ACE-Step 1.5 is not installed: run acemusic download --model ace-step-1.5 --step-lm 0.6B")?;
+                .context("ACE-Step 1.5 is not installed: run acemusic setup --model ace-step-1.5 --step-lm 0.6B --step-dit turbo")?;
             let filename = format!("repaint-{}.flac", new_id());
             app.lend_device(
                 "repaint",
