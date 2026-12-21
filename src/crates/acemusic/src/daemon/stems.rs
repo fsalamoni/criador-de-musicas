@@ -185,6 +185,17 @@ pub(super) fn resume(app: &Arc<App>) {
     }
 }
 
+/// A GPU model of the Studio waits for the song being made: with Flash resident, a 16 GB
+/// card has ~4 GB left, and a voice conversion alone took 3 GB of it.
+fn gpu_free(app: &App, plan: &Value) -> Result<()> {
+    if matches!(plan["recipe"]["backend"].as_str(), Some("cuda" | "hip"))
+        &&(app.assigned.load(Ordering::Acquire) || !app.current_group()?.is_empty())
+    {
+        bail!("A song is being made and the GPU has no room for the Studio now. Try again when it finishes");
+    }
+    Ok(())
+}
+
 fn start(app: &Arc<App>, id: &str, directory: &Path, data: &Value) -> Result<Value> {
     let job = app.store.lock().unwrap().get(id)?;
     if !matches!(job.status.as_str(), "complete" | "stopped") || job.samples == 0 {
@@ -215,6 +226,7 @@ fn start(app: &Arc<App>, id: &str, directory: &Path, data: &Value) -> Result<Val
                 .map(String::from)
         });
     let plan = super::audiocpp::resolve_separator(&root, &model, preferred.as_deref())?;
+    gpu_free(app, &plan)?;
     {
         let mut running = app.separations.0.lock().unwrap();
         if running.contains_key(id) {
@@ -609,6 +621,7 @@ fn run_task(
     let model = chosen_model(app, kind, data)?;
     let root = models_root(app)?;
     let plan = super::audiocpp::resolve_tool(&root, &model, kind, preferred_build(app).as_deref())?;
+    gpu_free(app, &plan)?;
     let mut task = json!({
         "id": id,
         "samples": song.samples,
