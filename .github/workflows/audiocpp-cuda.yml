@@ -27,7 +27,7 @@ jobs:
         with:
           cuda: "12.8.1"
           method: network
-          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "visual_studio_integration"]'
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "cufft", "cufft_dev", "visual_studio_integration"]'
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Build
         env:
@@ -36,7 +36,7 @@ jobs:
           python -m pip install ninja
           python src/tools/audiocpp/install.py --backend cuda --portable --jobs 4 --output engine-stage
           # cuBLAS is not linked statically; the engine finds these beside it.
-          cp "$CUDA_PATH"/bin/cublas64_*.dll "$CUDA_PATH"/bin/cublasLt64_*.dll engine-stage/
+          cp "$CUDA_PATH"/bin/cublas64_*.dll "$CUDA_PATH"/bin/cublasLt64_*.dll "$CUDA_PATH"/bin/cufft64_*.dll engine-stage/
           ls -la engine-stage
       - uses: actions/upload-artifact@v4
         with:
