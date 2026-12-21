@@ -1633,6 +1633,71 @@ const EXTRA_TEXT = {
 for (const [locale, values] of Object.entries(EXTRA_TEXT)) {
   EXTRA_KEYS.forEach((key, index) => { TEXT[locale][key] = values[index]; });
 }
+
+// The (i) help beside each plan and advanced field, in English and Portuguese only so far:
+// kept apart from TEXT, whose languages must all be complete; others read English.
+export const HELP_TEXT = {};
+HELP_TEXT.en = {
+  "plan": "The plan is what the language model writes before the music: a detailed musical description, language, duration, BPM, key and metre. The sound and the lyrics follow it. Anything you fill in here replaces what the model would write; anything left blank it decides itself. Preview the plan to see what it would write, adjust it, then generate.",
+  "plan_caption": "The description placed in the plan instead of the one the model would write. It steers timbre and production: the audio model (DiT) is conditioned on it and the music tokens follow the plan. Name genre, instruments, voice, mood and production. Up to 2,048 characters. Blank: the model writes its own from your prompt.",
+  "plan_caption_prompt": "Off: the plan's description is used for the plan only, and later stages still read your original prompt. On: later stages (score and music) read this description instead of the original prompt too. Turn it on when the plan's description is the version you want the whole song to follow closely.",
+  "language": "The language the lyrics are sung in, as a 2- or 3-letter code: en, pt, es, ko, zh. Helps pronunciation and accent. Blank: the model infers it from the lyrics.",
+  "duration": "Target length in seconds. A goal, not a cut: the model plans the song for this length but ends where the song really ends, a little before or after. Blank: it chooses from the lyrics and style.",
+  "max_duration": "Hard limit in seconds (up to 600). The song is stopped here even if it has not ended, so leave room above the target. Blank: the limit is 600 s, and songs end on their own before that.",
+  "bpm": "Tempo in beats per minute: 60–80 ballad, 90–110 mid-tempo pop, 120–130 dance, 140+ fast. Blank: the model chooses from the style.",
+  "keyscale": "Key and mode, such as C major, A minor, F# minor or Bb major. Moves the notes higher or lower for the voice and sets the mood: major sounds brighter, minor sadder or tenser. Blank: the model chooses.",
+  "timesignature": "Beats per bar. 4 is common in pop and rock (4/4), 3 is a waltz (3/4), 6 gives a lilting feel (6/8). Changes the rhythm and feel. Blank: the model chooses.",
+  "settings": "Controls for how the models generate. The defaults are the recipe the authors evaluated; change one at a time and compare.",
+  "seed": "The number that fixes the random draws. The same seed with the same texts and settings makes the same song, useful to redo or compare one change at a time. −1 draws a new seed for each song (it is saved with the song).",
+  "concurrency": "How many queued songs are generated at once (1 to 4). It does not change the sound. More finishes a queue sooner overall, but each song takes longer and uses more GPU memory.",
+  "sampling_group": "Settings for the audio model (DiT), which turns music tokens into sound, and for the seams between windows while streaming.",
+  "sampler": "The numerical method the DiT uses to go from noise to audio. Midpoint is the default and the most faithful per step. AB3 is similar and sometimes crisper. Euler is the simplest. It changes timbre details, not the composition.",
+  "steps": "How many times the DiT refines the audio. More steps make voice and instruments cleaner and more defined at little extra time: 16 is the default, 50 sounded better in our tests. Past ~60 the gain is small. Use an even number with Midpoint. The value is remembered.",
+  "cfg_scale": "How strongly the DiT is pushed to follow the description. 1 is no push, as evaluated. Higher values (2–4) mark the style more but can sound artificial, saturated or hissy, and each step takes about twice as long.",
+  "redo": "While streaming, the song is rendered in windows. Where one window joins the next, the end of the previous one is redone so the seam does not show. 16 frames (0.64 s) is the default; 32 (1.28 s) smooths seams more and takes a little longer; 12 is faster.",
+  "score_batch": "Only when a score is generated: how many bars are written before the score on screen is redrawn. It does not change the music.",
+  "lm_group": "How the language model draws each token in its three stages: the plan (text), the score (ABC) and the music tokens. Higher values give more variety and surprise; lower values, more predictability. The button beside resets the defaults.",
+  "row_plan": "Stage 1, the plan: the description, BPM, key, metre and duration the model writes. Affects the song's overall choices.",
+  "row_score": "Stage 2, the score (ABC): melody and chords, when you ask for a score or make a cover. Affects melody and harmony.",
+  "row_music": "Stage 3, the music tokens: the sound itself, second by second (arrangement, voice, rhythm). The stage that most changes how the song sounds.",
+  "temperature": "How adventurous the draw is. Below 1 the model picks the likeliest options (safer, can get repetitive); above 1 it takes more risks (more varied, can go off the rails). Defaults: plan 1.0, score 0.7, music 1.0.",
+  "top_k": "Only the K likeliest tokens can be drawn. Lower is more conservative; higher leaves room for rare choices. Defaults: plan 30, score 30, music 100.",
+  "top_p": "Draws only among the likeliest tokens that add up to this probability (0.9 = 90%). Lower cuts unlikely choices and is steadier; 1 cuts nothing. Defaults: 0.9, 0.9 and 0.95.",
+  "penalty": "Repetition penalty: above 1 discourages repeating recent tokens. In the music (default 1.2) it prevents stuck loops; too high breaks choruses and patterns that should repeat. 1 turns it off.",
+  "window": "How many recent tokens the repetition penalty looks at. 0 turns the penalty off. Defaults: plan 0, score 100, music 50.",
+  "label": "What is this?"
+};
+HELP_TEXT["pt-BR"] = {
+  "plan": "O plano é o que o modelo de linguagem escreve antes da música: uma descrição musical detalhada, idioma, duração, BPM, tom e compasso. Os sons e a letra seguem esse plano. Tudo o que você preencher aqui substitui o que o modelo escreveria; o que ficar em branco ele decide sozinho. Use Pré-visualizar o plano para ver o que ele escreveria, ajustar e só então gerar.",
+  "plan_caption": "A descrição que entra no plano no lugar da que o modelo escreveria. É ela que guia o timbre e a produção: o modelo de áudio (DiT) é condicionado por essa descrição e os tokens de música seguem o plano. Escreva gênero, instrumentos, voz, clima e produção. Até 2.048 caracteres. Em branco, o modelo escreve a própria descrição a partir do seu pedido.",
+  "plan_caption_prompt": "Desligado: a descrição do plano vale só para o plano, e as etapas seguintes ainda leem o seu pedido original. Ligado: as etapas seguintes (partitura e música) também passam a ler esta descrição no lugar do pedido original. Ligue quando a descrição do plano for a versão que você quer de fato, para a música inteira segui-la mais à risca.",
+  "language": "Idioma em que a letra será cantada, como código de 2 ou 3 letras: pt, en, es, ko, zh. Ajuda a pronúncia e o sotaque. Em branco, o modelo deduz pela letra.",
+  "duration": "Duração-alvo em segundos. É uma meta, não um corte: o modelo planeja a música para esse tamanho, mas termina quando a música termina de verdade, um pouco antes ou depois. Em branco, ele escolhe pela letra e pelo estilo.",
+  "max_duration": "Limite máximo em segundos (até 600). Aqui a música é interrompida mesmo que não tenha terminado, então deixe uma folga acima da duração-alvo. Em branco, o limite é 600 s (10 min), e a música termina sozinha antes disso.",
+  "bpm": "Andamento em batidas por minuto. Define a velocidade da música: 60–80 balada, 90–110 pop médio, 120–130 dance, 140+ rápido. Em branco, o modelo escolhe pelo estilo.",
+  "keyscale": "Tom e modo, como C major, A minor, F# minor ou Bb major. Muda a altura das notas (mais grave ou mais agudo para a voz) e o clima: maior soa mais alegre, menor mais triste ou tenso. Em branco, o modelo escolhe.",
+  "timesignature": "Compasso: quantas batidas por compasso. 4 é o comum no pop e rock (4/4), 3 é valsa (3/4), 6 dá um balanço ternário (6/8). Muda o ritmo e o sentimento. Em branco, o modelo escolhe.",
+  "settings": "Controles de como os modelos geram a música. Os valores padrão são a receita que foi avaliada pelos autores; mude um de cada vez e compare.",
+  "seed": "Número que fixa o sorteio. A mesma semente com os mesmos textos e ajustes gera a mesma música, o que serve para refazer ou comparar um ajuste por vez. −1 sorteia uma semente nova a cada música (fica salva junto com ela).",
+  "concurrency": "Quantas músicas da fila são geradas ao mesmo tempo (1 a 4). Não muda o som. Mais de uma termina a fila antes no total, mas cada música demora mais e usa mais memória da placa de vídeo. Numa placa de 16 GB, 1 é o seguro.",
+  "sampling_group": "Ajustes do modelo de áudio (DiT), que transforma os tokens de música em som, e das emendas entre os trechos durante o streaming.",
+  "sampler": "Método numérico que o DiT usa para ir do ruído ao áudio. Midpoint é o padrão e o mais fiel por passo. AB3 é parecido e às vezes mais nítido. Euler é o mais simples. Mudar o método muda detalhes do timbre, não a composição.",
+  "steps": "Quantas vezes o DiT refina o áudio. Mais passos deixam a voz e os instrumentos mais limpos e definidos, com pouco tempo a mais: 16 é o padrão, 50 soou melhor nos nossos testes. Acima de ~60 a diferença é pequena. Com Midpoint use número par. O valor fica lembrado para a próxima vez.",
+  "cfg_scale": "Quanto o DiT força o áudio a seguir a descrição. 1 é sem reforço, como foi avaliado. Valores maiores (2–4) deixam o estilo mais marcado, mas podem soar artificiais, saturados ou com chiado, e cada passo fica cerca de 2x mais lento.",
+  "redo": "No streaming a música é renderizada em trechos. Ao juntar um trecho no outro, o fim do anterior é refeito para a emenda ficar sem costura. 16 quadros (0,64 s) é o padrão; 32 (1,28 s) suaviza mais as emendas e leva um pouco mais; 12 é mais rápido.",
+  "score_batch": "Só para quem gera partitura: de quantos em quantos compassos a partitura na tela é redesenhada enquanto é escrita. Não muda a música.",
+  "lm_group": "Como o modelo de linguagem sorteia cada token nas três etapas: o plano (texto), a partitura (ABC) e os tokens de música. Valores mais altos dão mais variedade e surpresa; mais baixos, mais previsibilidade. O botão ao lado volta aos padrões.",
+  "row_plan": "Etapa 1, o plano: a descrição, BPM, tom, compasso e duração que o modelo escreve. Afeta as escolhas gerais da música.",
+  "row_score": "Etapa 2, a partitura (ABC): melodia e acordes, quando você pede partitura ou faz cover. Afeta a melodia e a harmonia.",
+  "row_music": "Etapa 3, os tokens de música: o conteúdo sonoro em si, segundo a segundo (arranjo, voz, ritmo). É a etapa que mais muda como a música soa.",
+  "temperature": "Criatividade do sorteio. Abaixo de 1 o modelo escolhe as opções mais prováveis (mais seguro, pode ficar repetitivo); acima de 1 arrisca mais (mais variado, pode desandar). Padrões: plano 1,0, partitura 0,7, música 1,0.",
+  "top_k": "Só os K tokens mais prováveis podem ser sorteados. Menor dá um resultado mais conservador; maior abre espaço para escolhas raras. Padrões: plano 30, partitura 30, música 100.",
+  "top_p": "Sorteia só entre os tokens mais prováveis que somam essa probabilidade (0,9 = 90%). Menor corta as escolhas improváveis e deixa mais estável; 1 não corta nada. Padrões: 0,9, 0,9 e 0,95.",
+  "penalty": "Penalidade de repetição: acima de 1 desestimula repetir os mesmos tokens recentes. Na música (padrão 1,2) evita loops travados; alto demais quebra refrões e padrões que deveriam se repetir. 1 desliga.",
+  "window": "Quantos tokens recentes a penalidade de repetição olha. 0 desliga a penalidade. Padrões: plano 0, partitura 100, música 50.",
+  "label": "O que é isto?"
+};
+export const help = (key) => (HELP_TEXT[language] ?? HELP_TEXT.en)[key] ?? HELP_TEXT.en[key];
 Object.assign(SERVER_TEXT, serverTranslations);
 
 // The names are shared with the desktop setup page through locale.js.

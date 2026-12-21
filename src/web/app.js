@@ -2,7 +2,7 @@ import {renderTimeline} from "/stage-timeline.js";
 import {AudioPlayer, clock, startsPlayback} from "/player.js";
 import {Score, inspectABC} from "/score.js";
 import {Studio} from "/studio.js";
-import {applyStatic, language, languageNames, languages, serverText, setLanguage, t} from "/i18n.js";
+import {applyStatic, help as helpText, language, languageNames, languages, serverText, setLanguage, t} from "/i18n.js";
 import {savePrompt, setupPrompts} from "/prompts.js";
 import {setupProfile} from "/profile.js";
 
@@ -1723,6 +1723,48 @@ function textCount() {
 textCount();
 setInterval(textCount,1000);
 $("form").addEventListener("input",(event)=>{ if(["caption","lyrics"].includes(event.target.name)) textCount(); });
+// An (i) beside each plan and advanced field: hovering or focusing shows what it does to the
+// song, a click keeps it open until a click elsewhere. Texts are HELP_TEXT in i18n.js.
+{
+  const pop=$("help-pop");
+  let pinned=null;
+  const show=(button)=>{
+    pop.textContent=helpText(button.dataset.key);
+    if(!pop.matches(":popover-open")) pop.showPopover();
+    const box=button.getBoundingClientRect(), width=Math.min(360,innerWidth-16);
+    pop.style.width=`${width}px`;
+    pop.style.left=`${Math.max(8,Math.min(box.left-width/2,innerWidth-width-8))}px`;
+    const below=box.bottom+6;
+    pop.style.top=`${below+pop.offsetHeight>innerHeight?Math.max(8,box.top-6-pop.offsetHeight):below}px`;
+  };
+  const hide=()=>{ if(!pinned&&pop.matches(":popover-open")) pop.hidePopover(); };
+  pop.addEventListener("toggle",(event)=>{ if(event.newState==="closed") pinned=null; });
+  const help=(key)=>{
+    const button=document.createElement("button");
+    Object.assign(button,{type:"button",className:"help",textContent:"i"});
+    button.dataset.key=key;
+    button.setAttribute("aria-label",helpText("label"));
+    button.addEventListener("mouseenter",()=>show(button));
+    button.addEventListener("mouseleave",hide);
+    button.addEventListener("focus",()=>show(button));
+    button.addEventListener("blur",hide);
+    // Inside a summary a click would also fold the section.
+    button.addEventListener("click",(event)=>{ event.preventDefault(); pinned=button; show(button); });
+    return button;
+  };
+  // The button goes on the line of the name it explains; the name keeps its own span for translation.
+  const beside=(name,key)=>{
+    const line=document.createElement("span");
+    line.className="help-line";
+    name.replaceWith(line);
+    line.append(name,help(key));
+  };
+  document.querySelectorAll("[data-help]").forEach((node)=>beside(node.querySelector("span"),node.dataset.help));
+  for (const name of ["plan_caption","plan_caption_prompt","language","duration","max_duration","bpm","keyscale",
+    "timesignature","seed","concurrency","sampler","steps","cfg_scale","redo","score_batch"]) {
+    beside($("form").elements[name].closest("label").querySelector("span"),name);
+  }
+}
 // DiT steps the person chose stay for the next visit: 50 sounds cleaner than 16, at little extra time.
 {
   const steps=$("form").elements.steps;

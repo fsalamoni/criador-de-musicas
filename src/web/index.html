@@ -143,7 +143,7 @@
           <label class="switch" id="streaming-choice"><span data-i18n="compose.streaming">流式</span><input type="checkbox" role="switch" name="streaming" checked></label>
         </div>
         <details class="advanced" id="plan-editor">
-          <summary><span id="plan-title" data-i18n="plan.edit">编辑 Plan</span><span id="timing-title" hidden data-i18n="compose.duration"></span></summary>
+          <summary data-help="plan"><span id="plan-title" data-i18n="plan.edit">编辑 Plan</span><span id="timing-title" hidden data-i18n="compose.duration"></span></summary>
           <fieldset id="plan-fields">
             <div class="switches">
               <button type="button" id="plan-preview" disabled data-i18n="plan.preview">预览 Plan</button>
@@ -162,13 +162,13 @@
             <label><span data-i18n="compose.time">拍号</span><input name="timesignature" data-i18n-attr="placeholder:compose.time.placeholder"></label>
           </div>
         </details>
-        <details class="advanced"><summary data-i18n="compose.settings">高级设置</summary>
+        <details class="advanced"><summary data-help="settings"><span data-i18n="compose.settings">高级设置</span></summary>
         <div class="fields">
           <label><span data-i18n="compose.seed">Seed（-1 为随机）</span><input name="seed" type="number" min="-1" value="-1"></label>
           <label><span data-i18n="compose.concurrency">并发</span><input name="concurrency" type="number" min="1" max="4" step="1" value="1"></label>
         </div>
         <fieldset id="flash-sampling">
-        <p class="group" data-i18n="compose.advanced">采样与接缝</p><div class="fields">
+        <p class="group" data-help="sampling_group"><span data-i18n="compose.advanced">采样与接缝</span></p><div class="fields">
           <label><span data-i18n="compose.sampler">DiT 求解器</span><select name="sampler"><option value="midpoint">Midpoint</option><option value="ab3">AB3</option><option value="euler16">Euler</option></select></label>
           <label><span data-i18n="compose.steps">DiT 推理步数</span><input name="steps" type="number" min="1" max="100" step="1" value="16" required></label>
           <label><span data-i18n="compose.cfg">DiT 引导强度</span><input name="cfg_scale" type="number" min="1" max="20" step="0.1" value="1" required></label>
@@ -180,11 +180,11 @@
             <option value="4" data-i18n="compose.bars" data-i18n-values='{"n":4}'>4 小节</option>
             <option value="8" data-i18n="compose.bars" data-i18n-values='{"n":8}'>8 小节</option></select></label>
         </div>
-        <p class="group"><span data-i18n="sampling.title">语言模型采样</span> <button type="button" id="sampling-reset" class="quiet" data-i18n="sampling.reset">恢复默认</button></p>
-        <table class="sampling"><thead><tr><th></th><th data-i18n="sampling.temperature"></th><th data-i18n="sampling.top_k"></th><th data-i18n="sampling.top_p"></th><th data-i18n="sampling.penalty"></th><th data-i18n="sampling.window"></th></tr></thead><tbody>
-            <tr><th scope="row" data-i18n="sampling.plan"></th><td><input name="sampling.plan.temperature" type="number" min="0.05" max="2" step="0.05" required data-i18n-attr="aria-label:sampling.temperature"></td><td><input name="sampling.plan.top_k" type="number" min="1" max="1000" step="1" required data-i18n-attr="aria-label:sampling.top_k"></td><td><input name="sampling.plan.top_p" type="number" min="0.01" max="1" step="0.01" required data-i18n-attr="aria-label:sampling.top_p"></td><td><input name="sampling.plan.penalty" type="number" min="1" max="2" step="0.001" required data-i18n-attr="aria-label:sampling.penalty"></td><td><input name="sampling.plan.window" type="number" min="0" max="100" step="1" required data-i18n-attr="aria-label:sampling.window"></td></tr>
-            <tr><th scope="row" data-i18n="sampling.score"></th><td><input name="sampling.abc.temperature" type="number" min="0.05" max="2" step="0.05" required data-i18n-attr="aria-label:sampling.temperature"></td><td><input name="sampling.abc.top_k" type="number" min="1" max="1000" step="1" required data-i18n-attr="aria-label:sampling.top_k"></td><td><input name="sampling.abc.top_p" type="number" min="0.01" max="1" step="0.01" required data-i18n-attr="aria-label:sampling.top_p"></td><td><input name="sampling.abc.penalty" type="number" min="1" max="2" step="0.001" required data-i18n-attr="aria-label:sampling.penalty"></td><td><input name="sampling.abc.window" type="number" min="0" max="100" step="1" required data-i18n-attr="aria-label:sampling.window"></td></tr>
-            <tr><th scope="row" data-i18n="sampling.music"></th><td><input name="sampling.music.temperature" type="number" min="0.05" max="2" step="0.05" required data-i18n-attr="aria-label:sampling.temperature"></td><td><input name="sampling.music.top_k" type="number" min="1" max="1000" step="1" required data-i18n-attr="aria-label:sampling.top_k"></td><td><input name="sampling.music.top_p" type="number" min="0.01" max="1" step="0.01" required data-i18n-attr="aria-label:sampling.top_p"></td><td><input name="sampling.music.penalty" type="number" min="1" max="2" step="0.001" required data-i18n-attr="aria-label:sampling.penalty"></td><td><input name="sampling.music.window" type="number" min="0" max="100" step="1" required data-i18n-attr="aria-label:sampling.window"></td></tr>
+        <p class="group" data-help="lm_group"><span data-i18n="sampling.title">语言模型采样</span> <button type="button" id="sampling-reset" class="quiet" data-i18n="sampling.reset">恢复默认</button></p>
+        <table class="sampling"><thead><tr><th></th><th data-help="temperature"><span data-i18n="sampling.temperature"></span></th><th data-help="top_k"><span data-i18n="sampling.top_k"></span></th><th data-help="top_p"><span data-i18n="sampling.top_p"></span></th><th data-help="penalty"><span data-i18n="sampling.penalty"></span></th><th data-help="window"><span data-i18n="sampling.window"></span></th></tr></thead><tbody>
+            <tr><th scope="row" data-help="row_plan"><span data-i18n="sampling.plan"></span></th><td><input name="sampling.plan.temperature" type="number" min="0.05" max="2" step="0.05" required data-i18n-attr="aria-label:sampling.temperature"></td><td><input name="sampling.plan.top_k" type="number" min="1" max="1000" step="1" required data-i18n-attr="aria-label:sampling.top_k"></td><td><input name="sampling.plan.top_p" type="number" min="0.01" max="1" step="0.01" required data-i18n-attr="aria-label:sampling.top_p"></td><td><input name="sampling.plan.penalty" type="number" min="1" max="2" step="0.001" required data-i18n-attr="aria-label:sampling.penalty"></td><td><input name="sampling.plan.window" type="number" min="0" max="100" step="1" required data-i18n-attr="aria-label:sampling.window"></td></tr>
+            <tr><th scope="row" data-help="row_score"><span data-i18n="sampling.score"></span></th><td><input name="sampling.abc.temperature" type="number" min="0.05" max="2" step="0.05" required data-i18n-attr="aria-label:sampling.temperature"></td><td><input name="sampling.abc.top_k" type="number" min="1" max="1000" step="1" required data-i18n-attr="aria-label:sampling.top_k"></td><td><input name="sampling.abc.top_p" type="number" min="0.01" max="1" step="0.01" required data-i18n-attr="aria-label:sampling.top_p"></td><td><input name="sampling.abc.penalty" type="number" min="1" max="2" step="0.001" required data-i18n-attr="aria-label:sampling.penalty"></td><td><input name="sampling.abc.window" type="number" min="0" max="100" step="1" required data-i18n-attr="aria-label:sampling.window"></td></tr>
+            <tr><th scope="row" data-help="row_music"><span data-i18n="sampling.music"></span></th><td><input name="sampling.music.temperature" type="number" min="0.05" max="2" step="0.05" required data-i18n-attr="aria-label:sampling.temperature"></td><td><input name="sampling.music.top_k" type="number" min="1" max="1000" step="1" required data-i18n-attr="aria-label:sampling.top_k"></td><td><input name="sampling.music.top_p" type="number" min="0.01" max="1" step="0.01" required data-i18n-attr="aria-label:sampling.top_p"></td><td><input name="sampling.music.penalty" type="number" min="1" max="2" step="0.001" required data-i18n-attr="aria-label:sampling.penalty"></td><td><input name="sampling.music.window" type="number" min="0" max="100" step="1" required data-i18n-attr="aria-label:sampling.window"></td></tr>
         </tbody></table>
         <p class="hint" data-i18n="sampling.hint"></p></fieldset></details>
         <div class="actions">
@@ -205,6 +205,7 @@
         </div>
         <p id="notice" role="status"></p>
       </form>
+      <div id="help-pop" popover role="tooltip"></div>
     </section>
 
     <section class="history" aria-labelledby="history-title">

@@ -8,6 +8,7 @@ Esta versão acrescenta ao Estúdio oficial:
 - **Volume de entrega** no menu de download de qualquer música: volume de audição (o padrão), streaming −14 LUFS, podcast −16 LUFS ou TV/rádio −23 LUFS. Nos volumes de entrega os picos ficam abaixo de −1 dBTP.
 - **Refazer um trecho**, logo abaixo da música (veja abaixo).
 - O **contador de caracteres** embaixo da letra e a memória dos **passos do DiT** entre visitas.
+- Um **(i)** ao lado de cada seção e campo de **Editar plano** e **Configurações avançadas**: passe o mouse para ler o que ele faz e como muda a música; um clique deixa o texto aberto até clicar em outro lugar. Em português e inglês (os outros idiomas mostram o inglês).
 
 ## Refazer um trecho
 
