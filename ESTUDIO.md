@@ -7,6 +7,7 @@ Esta versão acrescenta ao Estúdio oficial:
 - **Stems + Reaper (ZIP)**, ao lado de **Exportar a mixagem em WAV**, depois de separar: todas as faixas em WAV 32 bits float, no volume da música (somadas dão a música), um projeto `project.rpp` que abre tudo alinhado no Reaper, a letra e `song.json` com BPM, tom e compasso. Outros programas (Ableton, FL Studio, Logic, Pro Tools) importam os WAV direto.
 - **Volume de entrega** no menu de download de qualquer música: volume de audição (o padrão), streaming −14 LUFS, podcast −16 LUFS ou TV/rádio −23 LUFS. Nos volumes de entrega os picos ficam abaixo de −1 dBTP.
 - **Refazer um trecho**, logo abaixo da música (veja abaixo).
+- **Separações anteriores**, ao lado do botão Separar: separar de novo não apaga mais a separação anterior (nem as vozes trocadas, notas e letras dela). Ela fica guardada na pasta da música, em `stems-archive/`, e escolhê-la na lista a traz de volta (a atual é guardada no lugar). Uma separação interrompida porque o serviço fechou recomeça sozinha quando ele abre.
 - O **contador de caracteres** embaixo da letra e a memória dos **passos do DiT** entre visitas.
 - Um **(i)** ao lado de cada seção e campo de **Editar plano** e **Configurações avançadas**: passe o mouse para ler o que ele faz e como muda a música; um clique deixa o texto aberto até clicar em outro lugar. Em português e inglês (os outros idiomas mostram o inglês).
 

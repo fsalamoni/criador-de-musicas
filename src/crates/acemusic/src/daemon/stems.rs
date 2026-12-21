@@ -27,6 +27,8 @@ use std::{
 const STATE: &str = "stems.json";
 const FOLDER: &str = "stems";
 const PARTIAL: &str = "stems-partial";
+const ARCHIVE: &str = "stems-archive";
+const ARCHIVED: &str = "record.json";
 /// Lyrics a recognizer heard in a track, one JSON file per track.
 const LYRICS: &str = "lyrics";
 /// Written by the model executor while a separation or track task runs (acemusic/progress.py).
@@ -54,7 +56,7 @@ pub(super) fn valid_action(action: &str) -> bool {
     let Some(rest) = rest.strip_prefix('/') else {
         return rest.is_empty();
     };
-    if matches!(rest, "cancel" | "references" | "save") {
+    if matches!(rest, "cancel" | "references" | "save" | "restore") {
         return true;
     }
     rest.strip_suffix(".opus")
@@ -133,6 +135,7 @@ fn state(app: &App, id: &str, directory: &Path) -> Value {
             );
         }
     }
+    value["archived"] = archived(directory);
     value
 }
 
@@ -265,7 +268,9 @@ fn start(app: &Arc<App>, id: &str, directory: &Path, data: &Value) -> Result<Val
             Ok(reply) if !cancelled => {
                 let replaced = (|| -> Result<()> {
                     let target = folder.join(FOLDER);
-                    if target.exists() {
+                    if target.exists() && previous.is_object() {
+                        archive(&folder, &previous)?;
+                    } else if target.exists() {
                         let old = folder.join(format!("stems-old-{}", new_id()));
                         fs::rename(&target, &old)?;
                         let _ = fs::remove_dir_all(old);
@@ -309,6 +314,74 @@ fn start(app: &Arc<App>, id: &str, directory: &Path, data: &Value) -> Result<Val
         }
         worker.separations.0.lock().unwrap().remove(&song);
     });
+    Ok(state(app, id, directory))
+}
+
+/// Keep a replaced separation, with the voices made from it, in `stems-archive/<name>/`.
+fn archive(directory: &Path, record: &Value) -> Result<()> {
+    let target = directory.join(ARCHIVE).join(new_id());
+    fs::create_dir_all(directory.join(ARCHIVE))?;
+    fs::rename(directory.join(FOLDER), &target)?;
+    // Edited notes and heard words belong to these tracks.
+    for side in ["notes", LYRICS] {
+        if directory.join(side).is_dir() {
+            fs::rename(directory.join(side), target.join(format!("_{side}")))?;
+        }
+    }
+    let mut kept = record.clone();
+    if let Some(map) = kept.as_object_mut() {
+        map.remove("job");
+        map.remove("last_attempt");
+    }
+    write_json(&target.join(ARCHIVED), &kept)
+}
+
+/// Earlier separations of a song, newest first, as the Studio offers them.
+fn archived(directory: &Path) -> Value {
+    let mut list: Vec<Value> = fs::read_dir(directory.join(ARCHIVE))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let record: Value =
+                serde_json::from_slice(&fs::read(entry.path().join(ARCHIVED)).ok()?).ok()?;
+            Some(json!({
+                "name": entry.file_name().to_string_lossy(),
+                "model": record["model"],
+                "started": record["started"],
+                "tracks": record["stems"].as_array().map(|stems| stems
+                    .iter().map(|stem| stem["name"].clone()).collect::<Vec<_>>()),
+            }))
+        })
+        .collect();
+    list.sort_by(|a, b| b["started"].to_string().cmp(&a["started"].to_string()));
+    json!(list)
+}
+
+/// Bring an earlier separation back; the current one is archived in its place.
+fn restore(app: &App, id: &str, directory: &Path, data: &Value) -> Result<Value> {
+    let name = data["name"].as_str().unwrap_or_default();
+    let source = directory.join(ARCHIVE).join(name);
+    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric()) || !source.is_dir() {
+        bail!("Choose an earlier separation");
+    }
+    let record: Value = serde_json::from_slice(&fs::read(source.join(ARCHIVED))?)?;
+    let current = read_state(directory);
+    if current["status"] == "running" || current["job"]["status"] == "running" {
+        bail!("Wait for the current task on this song to finish");
+    }
+    if current["status"] == "complete" && directory.join(FOLDER).is_dir() {
+        archive(directory, &current)?;
+    }
+    fs::rename(&source, directory.join(FOLDER))?;
+    let _ = fs::remove_file(directory.join(FOLDER).join(ARCHIVED));
+    for side in ["notes", LYRICS] {
+        let kept = directory.join(FOLDER).join(format!("_{side}"));
+        if kept.is_dir() {
+            fs::rename(kept, directory.join(side))?;
+        }
+    }
+    write_json(&directory.join(STATE), &record)?;
     Ok(state(app, id, directory))
 }
 
@@ -1000,6 +1073,7 @@ pub(super) fn route(
             Reply::json(start(app, id, &directory, data)?)
         }
         ("POST", "save") => Reply::json(save(app, id, &directory, data)?),
+        ("POST", "restore") => Reply::json(restore(app, id, &directory, data)?),
         ("POST", "cancel") => {
             let asked = match app.separations.0.lock().unwrap().get_mut(id) {
                 Some(flag) => {
@@ -1099,6 +1173,25 @@ pub(super) fn route(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replaced_separation_is_archived_with_its_notes() {
+        let directory = std::env::temp_dir().join(format!("acemusic-archive-{}", new_id()));
+        fs::create_dir_all(directory.join(FOLDER)).unwrap();
+        fs::create_dir_all(directory.join("notes")).unwrap();
+        fs::write(directory.join(FOLDER).join("vocals-svc.opus"), b"x").unwrap();
+        fs::write(directory.join("notes").join("vocals.json"), b"{}").unwrap();
+        let record = json!({"status": "complete", "model": "htdemucs", "started": 1,
+            "stems": [{"name": "vocals"}, {"name": "vocals-svc"}], "job": {"status": "complete"}});
+        archive(&directory, &record).unwrap();
+        assert!(!directory.join(FOLDER).exists() && !directory.join("notes").exists());
+        let list = archived(&directory);
+        assert_eq!(list[0]["model"], "htdemucs");
+        assert_eq!(list[0]["tracks"], json!(["vocals", "vocals-svc"]));
+        let kept = directory.join(ARCHIVE).join(list[0]["name"].as_str().unwrap());
+        assert!(kept.join("vocals-svc.opus").is_file() && kept.join("_notes/vocals.json").is_file());
+        fs::remove_dir_all(directory).unwrap();
+    }
 
     #[test]
     fn stem_routes_accept_only_plain_names() {

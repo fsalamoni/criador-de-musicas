@@ -376,6 +376,7 @@ export class Studio {
       request(`/api/sessions/${this.id}/stems/cancel`, {method: "POST"}).catch(() => { $("studio-cancel").disabled = false; });
     };
     $("studio-model").onchange = () => this.showLicense();
+    $("studio-archive").onchange = (event) => this.restoreSeparation(event.target.value);
     $("studio-play").onclick = () => this.playing ? this.pause() : this.play();
     $("studio-rewind").onclick = () => this.seek(0);
     for (const button of document.querySelectorAll("#studio-source button")) {
@@ -546,6 +547,7 @@ export class Studio {
     // Every separated stem as float WAV with a Reaper project, the lyrics and the song's facts.
     $("studio-zip").hidden = state.status !== "complete";
     $("studio-zip").href = `/api/sessions/${id}/stems/all.zip`;
+    this.showArchive(state, running || working);
     if (running) {
       this.status(t("studio.separating", {model: state.model}), true, state.progress);
       this.timer = setTimeout(() => this.refresh().catch((e) => this.status(e.message)), 1000);
@@ -588,6 +590,29 @@ export class Studio {
     else this.renderTracks();
     if (this.id === id) this.status(message);
     if (this.detail) { this.showMidiModels(this.detail); this.loadScore(this.detail); this.showLyrics(this.detail); }
+  }
+
+  /** Earlier separations of this song, kept with their converted voices; choosing one brings it back. */
+  showArchive(state, busy) {
+    const select = $("studio-archive"), list = state.archived || [];
+    select.hidden = !list.length;
+    select.disabled = busy;
+    select.replaceChildren(new Option(t("archive.label", {count: list.length}), ""), ...list.map((item) => new Option(
+      t("archive.item", {model: item.model, tracks: (item.tracks || []).length,
+        date: new Date(Number(item.started) * 1000).toLocaleString()}), item.name)));
+  }
+
+  async restoreSeparation(name) {
+    if (!name) return;
+    try {
+      clearTimeout(this.timer);
+      if (this.playing) this.pause();
+      await request(`/api/sessions/${this.id}/stems/restore`, {method: "POST",
+        headers: {"Content-Type": "application/json"}, body: JSON.stringify({name})});
+      this.tracks = [];
+      this.renderTracks();
+      await this.refresh();
+    } catch (error) { this.status(error.message); }
   }
 
   showModels(state, early = null) {
