@@ -585,6 +585,11 @@ export class Studio {
     }
     const ended = endedSeparation(state);
     if (ended === "failed") message = t("studio.failed", {error: attempt.error || ""});
+    // The pill fades after a few seconds; a song left without tracks keeps saying why.
+    if (ended === "failed" && state.status !== "complete") {
+      delete $("studio-empty-text").dataset.i18n;
+      $("studio-empty-text").textContent = message;
+    }
     else if (ended === "cancelled") message = t("studio.cancelled");
     else if (state.status === "none") message = readiness(state.models, state.engine) ? "" : t("studio.ready");
     else if (!message && this.justSeparated) message = t("studio.done", {model: state.model, seconds: state.seconds});

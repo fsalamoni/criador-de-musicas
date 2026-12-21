@@ -21,7 +21,7 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, atomic::Ordering},
 };
 
 const STATE: &str = "stems.json";
@@ -300,6 +300,13 @@ fn start(app: &Arc<App>, id: &str, directory: &Path, data: &Value) -> Result<Val
                     record["error"] = json!(error.to_string());
                 }
             }
+        }
+        // A separation cut off because the service is stopping stays "running" on disk, so
+        // resume() starts it again when the service is back.
+        if record["status"] == "failed" && worker.closing.load(Ordering::Acquire) {
+            let _ = fs::remove_dir_all(folder.join(PARTIAL));
+            worker.separations.0.lock().unwrap().remove(&song);
+            return;
         }
         if record["status"] != "complete" && previous.is_object() {
             let attempt = json!({"status": record["status"], "model": record["model"],
