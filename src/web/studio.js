@@ -865,7 +865,7 @@ export class Studio {
     const vocal = /^vocal/.test(track.derived?.from || track.name);
     if (vocal && !track.derived) {
       item(t("studio.menu_sing"), () => this.openVoice(track, "svs"), "svs");
-      item(t("studio.menu_convert"), () => this.openVoice(track, "svc"), "svc");
+      // Voice conversion is left out of this build: SoulX-Singer and Seed-VC voices did not pass a listening test.
     }
     if (reasons.has("engine") || reasons.has("build")) item(t("studio.install_engine"), () => this.openSetup());
     else if (reasons.size) item(t("studio.get_models"), () => this.openSetup());

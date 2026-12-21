@@ -1,6 +1,6 @@
 # Estúdio
 
-O Estúdio agora é o da versão oficial 0.3.3: abra uma música pronta e clique **Faixas**. Lá ficam a separação em até 12 faixas (modelos audio.cpp), o mixer, a transcrição para MIDI com piano roll, a troca de voz e a transcrição da letra. A documentação dele é a oficial: [docs/APP.md](docs/APP.md) e [docs/API.md](docs/API.md#stems).
+O Estúdio agora é o da versão oficial 0.3.3: abra uma música pronta e clique **Faixas**. Lá ficam a separação em até 12 faixas (modelos audio.cpp), o mixer, a transcrição para MIDI com piano roll, o canto sintetizado e a transcrição da letra. A troca de voz (SoulX-Singer) foi tirada do menu: no teste de 21/12 a voz não ficou boa. A documentação dele é a oficial: [docs/APP.md](docs/APP.md) e [docs/API.md](docs/API.md#stems).
 
 Esta versão acrescenta ao Estúdio oficial:
 

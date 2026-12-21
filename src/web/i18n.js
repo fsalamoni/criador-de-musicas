@@ -1638,7 +1638,7 @@ for (const [locale, values] of Object.entries(EXTRA_TEXT)) {
 // kept apart from TEXT, whose languages must all be complete; others read English.
 export const HELP_TEXT = {};
 HELP_TEXT.en = {
-  "voice": "Choose who sings. The model has no saved singers: it invents the voice from the text each time, so the choice is written into the description and into the tag of every sung section, which is how its training songs name the singer. The gender comes out right almost always; the exact timbre can still vary between songs. For the very same voice every time, use Fix voice (coming next).",
+  "voice": "Choose who sings. The model has no saved singers: it invents the voice from the text each time, so the choice is written into the description and into the tag of every sung section, which is how its training songs name the singer. The gender comes out right almost always; the exact timbre can still vary between songs.",
   "voice.title": "Voice",
   "voice.mode": "Voices",
   "voice.mode.auto": "Automatic (from the text)",
@@ -1698,7 +1698,7 @@ HELP_TEXT.en = {
   "label": "What is this?"
 };
 HELP_TEXT["pt-BR"] = {
-  "voice": "Escolha quem canta. O modelo não tem cantores salvos: ele inventa a voz a partir do texto a cada música. Por isso a escolha é escrita na descrição e na tag de cada trecho cantado, que é como as músicas do treino dizem quem canta. O gênero sai certo quase sempre; o timbre exato ainda pode variar de uma música para outra. Para ter exatamente a mesma voz sempre, use Fixar voz (a próxima etapa).",
+  "voice": "Escolha quem canta. O modelo não tem cantores salvos: ele inventa a voz a partir do texto a cada música. Por isso a escolha é escrita na descrição e na tag de cada trecho cantado, que é como as músicas do treino dizem quem canta. O gênero sai certo quase sempre; o timbre exato ainda pode variar de uma música para outra.",
   "voice.title": "Voz",
   "voice.mode": "Vozes",
   "voice.mode.auto": "Automático (pelo texto)",
