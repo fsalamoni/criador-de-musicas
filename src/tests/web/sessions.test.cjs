@@ -706,15 +706,22 @@ test('compact layouts keep the library row delete action visible', () => {
 test('only desktop audio links carry a Save As suggestion', () => {
   for (const desktop of [false, true]) {
     let click;
-    const link = new URL('http://localhost/api/sessions/id/flac');
+    const link = Object.assign(new URL('http://localhost/api/sessions/id/flac'), { dataset: {}, textContent: 'Download' });
+    let fetched = null, prevented = false;
     vm.runInNewContext(section('$("download").addEventListener("click"', "// The header's own star"), {
-      $: () => ({ addEventListener: (_, fn) => { click = fn; } }),
+      $: () => ({ addEventListener: (_, fn) => { click = fn; }, value: 'flac' }),
       nudge() {}, DESKTOP_CLIENT: desktop, URLSearchParams,
       active: { song: { title: '音楽 #1 & 2' } },
+      t: (key, values) => `${key} ${values.format}`,
+      fetch: (url) => { fetched = url; return new Promise(() => {}); },
     });
-    click({ currentTarget: link });
+    click({ currentTarget: link, preventDefault() { prevented = true; } });
     assert.equal(link.pathname, '/api/sessions/id/flac');
     assert.equal(new URLSearchParams(link.hash.slice(1)).get('title'), desktop ? '音楽 #1 & 2' : null);
+    // Browsers fetch the file themselves to say it is being prepared; the desktop shell navigates.
+    assert.equal(prevented, !desktop);
+    assert.equal(fetched, desktop ? null : link.href);
+    assert.equal(link.textContent, desktop ? 'Download' : 'now.preparing FLAC');
   }
 });
 

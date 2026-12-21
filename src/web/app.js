@@ -543,7 +543,28 @@ $("download").addEventListener("click",event=>{
   const link=event.currentTarget;
   if (DESKTOP_CLIENT && link.href) {
     link.hash=new URLSearchParams({title:active?.song?.title||""}).toString();
+    return;
   }
+  // The service encodes the file on request (an MP3 of a 5-minute song takes 10-15 s), and a
+  // plain link shows nothing meanwhile; fetch it here and say it is being prepared.
+  if (!link.href||link.dataset.busy) { event.preventDefault(); return; }
+  event.preventDefault();
+  const format=$("download-format").value, label=link.textContent;
+  link.dataset.busy="1";
+  link.textContent=t("now.preparing",{format:format.toUpperCase()});
+  fetch(link.href).then(async(response)=>{
+    if(!response.ok) throw new Error((await response.json().catch(()=>({}))).error||String(response.status));
+    const header=response.headers.get("Content-Disposition")||"";
+    const name=/filename\*=UTF-8''([^;]+)/.exec(header)?.[1];
+    const url=URL.createObjectURL(await response.blob());
+    const save=document.createElement("a");
+    save.href=url;
+    save.download=name?decodeURIComponent(name):`acemusic.${format}`;
+    document.body.append(save);
+    save.click();
+    save.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }).catch((e)=>error(serverText(e.message))).finally(()=>{ delete link.dataset.busy; link.textContent=label; });
 });
 // The header's own star link counts as the request answered.
 document.querySelector(".top .star").onclick=()=>{ nudgeKind="star"; settleNudge(); };
