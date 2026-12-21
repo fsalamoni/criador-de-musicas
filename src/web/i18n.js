@@ -1414,6 +1414,14 @@ const SERVER_TEXT = {
     "Configuration failed in group {n} ({stage})": "第 {n} 组配置失败（{stage}）",
     "Warmup produced no audio": "预热没有生成音频。",
   },
+  // The Studio's refusals, which a Portuguese reader otherwise sees in English for a moment.
+  "pt-BR": {
+    "Wait until the song has finished": "Esta versão ainda não terminou (ou foi interrompida). Escolha uma versão pronta, ou espere a geração terminar.",
+    "A song is being made and the GPU has no room for the Studio now. Try again when it finishes": "Uma música está sendo gerada e a placa de vídeo está sem espaço para o Estúdio. Tente de novo quando ela terminar.",
+    "Wait for the current task on this song to finish": "Espere a tarefa atual desta música terminar.",
+    "This song is already being separated": "Esta música já está sendo separada.",
+    "Choose an earlier separation": "Escolha uma separação anterior.",
+  },
 };
 
 // Messages the page itself raises in English (score editing, the audio stream) name their key.

@@ -682,7 +682,14 @@ export class Studio {
         body: JSON.stringify({model})});
       this.justSeparated = true;
       await this.refresh();
-    } catch (error) { this.status(error.message); }
+    } catch (error) {
+      this.status(error.message);
+      // The pill fades; a song without tracks keeps the reason on screen.
+      if (!this.tracks.length) {
+        delete $("studio-empty-text").dataset.i18n;
+        $("studio-empty-text").textContent = error.message;
+      }
+    }
   }
 
   async loadStems(state) {
