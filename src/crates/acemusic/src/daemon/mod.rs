@@ -8,6 +8,7 @@ mod launch;
 mod library;
 mod profile;
 mod proxy;
+mod stems;
 mod store;
 mod web_files;
 #[cfg(windows)]
@@ -60,6 +61,7 @@ pub struct App {
     restart: AtomicBool,
     /// An engine operation has unloaded the resident models and holds the device.
     lending: AtomicBool,
+    separations: stems::Running,
 }
 
 impl App {
@@ -537,7 +539,8 @@ impl App {
         drop(info);
         if model == "audiocpp" {
             if self.launch["audiocpp"] != job.options["audiocpp"]
-                || self.launch["audiocpp_version"] != job.options["audiocpp_version"] {
+                || self.launch["audiocpp_version"] != job.options["audiocpp_version"]
+            {
                 bail!("Select the original audio.cpp model before resuming this song");
             }
             return Ok(());
@@ -607,11 +610,16 @@ impl App {
         if job.loaded {
             return Ok(job);
         }
+        // A version saved from the Studio is only audio, like an upload, but keeps
+        // the options of the song it came from (without the upload's file name).
+        let audio_only =
+            job.parameter_contract["schema"] == "studio" || job.song.get("studio").is_some();
         let result = self.engine().call(
             "validate",
             json!({
                 "id": job.id, "attempt": job.attempt, "options": job.options,
                 "checkpoint": job.checkpoint, "samples": job.saved_samples,
+                "audio_only": audio_only,
             }),
         )?;
         if result["missing"] == true {
@@ -684,7 +692,7 @@ impl App {
     }
 }
 
-fn valid_id(id: &str) -> bool {
+pub(super) fn valid_id(id: &str) -> bool {
     id.len() == 32
         && id
             .bytes()
@@ -1165,6 +1173,7 @@ fn serve_once(
         closing: AtomicBool::new(false),
         restart: AtomicBool::new(false),
         lending: AtomicBool::new(false),
+        separations: stems::Running::default(),
     });
     let mut arguments = vec![
         "--out".into(),

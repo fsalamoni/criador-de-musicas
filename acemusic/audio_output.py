@@ -1,12 +1,17 @@
 """48 kHz stereo listening output shared by the CLI and web player."""
 
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 from tempfile import NamedTemporaryFile
 import wave
 
 import numpy as np
 from scipy.signal import resample_poly, sosfilt
 import soundfile
+
+from .host.tools import tool_path
 
 RATE = 48000
 BLOCK = RATE * 4
@@ -29,14 +34,61 @@ CONTEXT = 70  # Combined lookahead of the two resamplers, in original samples.
 # a decoder blow-up from determining the loudness of an otherwise healthy song.
 MAX_PCM = 32.0
 MAX_GAP = RATE // 10
+# Opus runs at 48 kHz natively. libsndfile maps the compression level linearly onto the
+# encoder's bitrate (0 is about 512 kbps); 0.625 gives 192 kbps stereo. Measured on a song and
+# its separated vocal, 192 kbps stays within 0.5 dB of the source per band on average (p99
+# 4.6 dB), while 128 kbps and below lose the top band of a full mix.
+OPUS = dict(format="OGG", subtype="OPUS", compression_level=0.625)
+AAC_BITRATE = 256000
 # Download formats: media type and the libsndfile settings. All keep 48 kHz stereo. FLAC is
 # lossless 24-bit; MP3 is 320 kbps constant bitrate, the highest the format has (libsndfile
-# maps compression level 0 to it).
+# maps compression level 0 to it). libsndfile cannot write AAC, so M4A goes through FFmpeg
+# or, on macOS, the system's afconvert.
 FORMATS = {
     "flac": ("audio/flac", dict(format="FLAC", subtype="PCM_24")),
     "mp3": ("audio/mpeg", dict(format="MP3", subtype="MPEG_LAYER_III", bitrate_mode="CONSTANT", compression_level=0.0)),
     "wav": ("audio/wav", None),
+    "opus": ("audio/ogg", OPUS),
+    "m4a": ("audio/mp4", "aac"),
 }
+NO_AAC = "AAC needs FFmpeg; install it (on macOS the system's afconvert is used when FFmpeg is missing)"
+
+
+def aac_encoder():
+    """The command that turns a WAV file into an AAC M4A, or None when this computer has none."""
+    ffmpeg = shutil.which("ffmpeg", path=tool_path())
+    if ffmpeg:
+        return lambda source, target: [
+            ffmpeg, "-nostdin", "-loglevel", "error", "-y", "-i", str(source),
+            "-c:a", "aac", "-b:a", str(AAC_BITRATE), "-f", "mp4", str(target),
+        ]
+    afconvert = shutil.which("afconvert", path=tool_path()) if sys.platform == "darwin" else None
+    if afconvert:
+        return lambda source, target: [
+            afconvert, "-f", "m4af", "-d", "aac", "-b", str(AAC_BITRATE), str(source), str(target),
+        ]
+    return None
+
+
+def available_formats():
+    """Each download format and, when it cannot be written here, why."""
+    return {kind: (None if FORMATS[kind][1] != "aac" or aac_encoder() else NO_AAC) for kind in FORMATS}
+
+
+def encode_aac(source, destination):
+    """Encode a WAV file as AAC in an M4A container and publish it atomically."""
+    command = aac_encoder()
+    if command is None:
+        raise RuntimeError(NO_AAC)
+    destination = Path(destination)
+    temporary = destination.with_name(destination.name + ".part.m4a")
+    try:
+        result = subprocess.run(command(source, temporary), capture_output=True, text=True, timeout=600)
+        if result.returncode or not temporary.is_file():
+            raise RuntimeError(f"AAC encoding failed: {(result.stderr or result.stdout).strip()[-300:]}")
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _listening_samples(audio, start, end):
@@ -149,9 +201,18 @@ def write_pcm_range(audio, destination, start, end, gain=None):
         raise
 
 
-def write_wav(audio, destination, lufs=None):
-    """Publish a complete 24-bit listening WAV atomically and return its applied gain."""
-    gain, ceiling = master(audio, lufs)
+def levels(audio, gain, lufs):
+    """A given gain (a stem's song gain) at the listening ceiling, else the master for lufs."""
+    return (gain, -0.01) if gain is not None else master(audio, lufs)
+
+
+def write_wav(audio, destination, gain=None, lufs=None):
+    """Publish a complete 24-bit listening WAV atomically and return its applied gain.
+
+    A stem passes its song's gain, so exported stems keep the balance of the exported song.
+    lufs asks for a delivery master instead (see master).
+    """
+    gain, ceiling = levels(audio, gain, lufs)
     destination = Path(destination)
     with NamedTemporaryFile(dir=destination.parent, delete=False) as temporary:
         path = Path(temporary.name)
@@ -168,12 +229,21 @@ def write_wav(audio, destination, lufs=None):
     return gain
 
 
-def write_audio(audio, destination, kind, lufs=None):
+def write_audio(audio, destination, kind, gain=None, lufs=None):
     """Write the listening master, or one at a delivery loudness, in one of FORMATS; return its gain."""
     settings = FORMATS[kind][1]
     if settings is None:
-        return write_wav(audio, destination, lufs)
-    gain, ceiling = master(audio, lufs)
+        return write_wav(audio, destination, gain, lufs)
+    if settings == "aac":
+        destination = Path(destination)
+        wav = destination.with_name(destination.name + ".master.wav")
+        try:
+            gain = write_wav(audio, wav, gain, lufs)
+            encode_aac(wav, destination)
+        finally:
+            wav.unlink(missing_ok=True)
+        return gain
+    gain, ceiling = levels(audio, gain, lufs)
     with soundfile.SoundFile(str(destination), "w", samplerate=RATE, channels=2, **settings) as output:
         for start in range(0, len(audio), BLOCK):
             output.write(processed_range(audio, start, min(start + BLOCK, len(audio)), gain, ceiling))

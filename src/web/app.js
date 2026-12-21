@@ -1,10 +1,10 @@
 import {renderTimeline} from "/stage-timeline.js";
 import {AudioPlayer, clock, startsPlayback} from "/player.js";
-import {Score} from "/score.js";
+import {Score, inspectABC} from "/score.js";
+import {Studio} from "/studio.js";
 import {applyStatic, language, languageNames, languages, serverText, setLanguage, t} from "/i18n.js";
 import {savePrompt, setupPrompts} from "/prompts.js";
 import {setupProfile} from "/profile.js";
-import {setupStudio, showStudio} from "/studio.js";
 
 const $ = (id) => document.getElementById(id);
 const STATES = ["idle","queued","running","pausing","paused","stopped","complete","failed"];
@@ -178,7 +178,10 @@ function showScoreActions() {
   if(scoreTranscribed) $("score-retake").disabled=true;
   $("score-audio").disabled=wholeSongModel()||!modelReady||!(own||(score.edited&&score.source));
   $("song-score").disabled=!active||active.status!=="complete";
-  showStudio(active, !nonMusic&&!planOnly(active));
+  // Any finished song with audio can be separated, uploads included.
+  $("song-studio").hidden=nonMusic||planOnly(active);
+  $("song-studio").disabled=!active||!["complete","stopped"].includes(active.status);
+  $("repaint-panel").hidden=nonMusic||planOnly(active)||!active||!["complete","stopped"].includes(active.status);
   showGenerate();
 }
 // Only score-based covers wait for transcription.
@@ -192,9 +195,12 @@ function showGenerate() {
 let autoplay=false;
 // The song and play state the play bar and the covers show.
 let shownPlaying="";
+// A song that has finished arrives in pieces; its length is known before the last piece.
+let storedLength=0;
 function showAudio(state, position, frontier) {
   audioView=[state,position,frontier];
   const isReady = frontier > 0;
+  const length = Math.max(frontier, storedLength);
   setFlag($("play"),"disabled",!isReady);
   setFlag($("replay"),"disabled",!isReady);
   setFlag($("back-audio"),"disabled",!isReady);
@@ -214,10 +220,10 @@ function showAudio(state, position, frontier) {
   }
   setText($("audio-state"), isReady ? t("player."+state) : t(planOnly(active)?"sampling.plan":active?"now.waiting":"now.empty"));
   setText($("clock"), clock(position));
-  setText($("clock-total"), clock(frontier));
+  setText($("clock-total"), clock(length));
   const played=`${frontier ? (100*position/frontier).toFixed(1) : 0}%`;
   if ($("seek").style.getPropertyValue("--played")!==played) $("seek").style.setProperty("--played",played);
-  setText($("frontier"), isReady ? t("now.playable",{seconds:frontier.toFixed(1)}) : "");
+  setText($("frontier"), isReady ? t("now.playable",{seconds:length.toFixed(1)}) : "");
   if (!seeking) {
     if (Number($("seek").max)!==frontier) $("seek").max=frontier;
     if (Number($("seek").value)!==position) $("seek").value=position;
@@ -285,6 +291,7 @@ function onScore(model, edited) {
   if (document.activeElement!==$("abc-source") || edited) $("abc-source").value=model.source;
   $("roll-hint").hidden=model.notes.length>0;
   $("play-score").disabled=!model.limit;
+  $("export-abc").disabled=$("export-sheet").disabled=!model.source.trim();
   $("score-retake").disabled=wholeSongModel()||!modelReady||edited||!model.bars||!modelScore();
   showScoreActions();
   showScore(score.wanted?"playing":"paused",score.position,model.limit);
@@ -640,11 +647,15 @@ function showSong() {
   const song=active?.song;
   $("song-head").hidden=$("song-place").hidden=!song;
   if(!song) {
+    $("song-comment").value="";
+    $("song-comment").disabled=true;
     $("bar-cover-play").hidden=true;
     $("bar-like").disabled=$("bar-dislike").disabled=true;
     $("bar-title").textContent="";
     return;
   }
+  if(document.activeElement!==$("song-comment") && !commentTimer) $("song-comment").value=song.comment||"";
+  $("song-comment").disabled=false;
   $("song-cover").src=$("bar-cover").src=song.cover;
   $("bar-cover-play").hidden=false;
   $("bar-like").disabled=$("bar-dislike").disabled=false;
@@ -664,6 +675,29 @@ async function updateSong(id, changes) {
   if(active?.id===id) showSong();
   loadHistory();
 }
+// The listener's comment on the current song: saved a moment after typing stops, and when
+// the box is left.
+let commentTimer=0;
+async function saveComment() {
+  clearTimeout(commentTimer);
+  commentTimer=0;
+  if(!active?.song) return;
+  const id=active.id, comment=$("song-comment").value.trim();
+  if(comment===(active.song.comment||"")) return;
+  try {
+    await updateSong(id,{comment});
+    if(active?.id===id) {
+      $("song-comment-state").textContent=t("song.saved");
+      setTimeout(()=>{ if($("song-comment-state").textContent===t("song.saved")) $("song-comment-state").textContent=""; },1500);
+    }
+  } catch(e) { error(e.message); }
+}
+$("song-comment").addEventListener("input",()=>{
+  clearTimeout(commentTimer);
+  $("song-comment-state").textContent="";
+  commentTimer=setTimeout(saveComment,900);
+});
+$("song-comment").addEventListener("blur",saveComment);
 // Pressing the rating a song already has clears it.
 const rate=(id,current,value)=>updateSong(id,{rating:current===value?0:value}).then(()=>{
   if(current!==value) nudge(value>0?"star":"online",value>0?"like":"dislike");
@@ -897,6 +931,15 @@ async function loadHistory(append=false) {
       if(item.source) facts.append(songSource(item.source,true));
       if(item.status!=="complete") facts.append(statusText(item.status));
       open.append(title,caption,facts);
+      if(item.comment) {
+        // The listener's comment, on its own line under the facts.
+        const note=document.createElement("span");
+        note.className="song-note";
+        note.dir="auto";
+        note.textContent=item.comment;
+        note.title=item.comment;
+        open.append(note);
+      }
       open.onclick=async()=>{
         autoplay=false;
         try { openVersion(await (await api(`/api/sessions/${item.id}`)).json()); }
@@ -1172,6 +1215,51 @@ $("export-inputs").onclick=()=>{
   if(!active) return;
   try { saveGenerationInputs(versionInputs(active),active.song.title||active.id); }
   catch(e) { error(e.message); }
+};
+
+// Save a small text file. A compatible desktop shell receives it in the fragment of an
+// intercepted navigation and asks where to save it; browsers download a blob.
+function saveText(text,title,format,type) {
+  if (DESKTOP_CLIENT && new URLSearchParams(location.search).get("save_score")==="1") {
+    if (text.length>1_000_000) throw new Error(t("score.too_large"));
+    const fragment=new URLSearchParams({title:Array.from(title).slice(0,60).join(""),format,text});
+    location.assign("/__desktop/score#"+fragment);
+    return;
+  }
+  const url=URL.createObjectURL(new Blob([text],{type}));
+  const link=document.createElement("a");
+  link.href=url;
+  link.download=title.replace(/[\\/:*?"<>|]/g,"_")+"."+format;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+const scoreTitle=()=>$("song-title").value.trim()||active?.song?.title||"score";
+
+$("export-abc").onclick=()=>{
+  if(!score.source.trim()) return;
+  try { saveText(score.source.endsWith("\n")?score.source:score.source+"\n",scoreTitle(),"abc","text/vnd.abc"); }
+  catch(e) { error(e.message); }
+};
+
+// The staff is drawn again off screen at a fixed width, without the playback cursor.
+$("export-sheet").onclick=()=>{
+  if(!score.source.trim()) return;
+  const holder=document.createElement("div");
+  holder.style.cssText="position:absolute;left:-10000px;top:0;width:800px";
+  document.body.append(holder);
+  try {
+    ABCJS.renderAbc(holder,score.source,{staffwidth:740});
+    const svg=holder.querySelector("svg");
+    if(!svg) throw new Error(t("score.unparsed"));
+    svg.setAttribute("xmlns","http://www.w3.org/2000/svg");
+    svg.style.background="#fff";
+    const text='<?xml version="1.0" encoding="UTF-8"?>\n'+new XMLSerializer().serializeToString(svg)+"\n";
+    saveText(text,scoreTitle(),"svg","image/svg+xml");
+  } catch(e) { error(e.message); }
+  finally { holder.remove(); }
 };
 
 // Exporting a draft fixes a random seed once, so generating here and importing
@@ -1469,6 +1557,7 @@ async function consume(event, version, token, replay=false) {
     }
   }
   if (event.event==="audio") {
+    if (event.retained) storedLength=Math.max(storedLength,event.end/48000);
     for(let start=Math.max(event.start,Math.round(player.frontier*48000));start<event.end;start+=480000) {
       const end=Math.min(start+480000,event.end);
       const values = await readPcm(version, token, start, end, version.mix);
@@ -1529,6 +1618,8 @@ function openVersion(version, fresh=false) {
 
 // Opening a song and clearing a deleted song both retire the old player and event stream.
 function displayVersion(version, fresh=false) {
+  // A comment still being typed belongs to the song that is leaving.
+  if(commentTimer) saveComment();
   ++epoch;
   active=version;
   $("history-list").querySelectorAll("button[data-session]").forEach((button)=>{
@@ -1565,7 +1656,7 @@ function displayVersion(version, fresh=false) {
   clearTimeout(scoreTimer); scoreTimer=undefined;
   scorePending=undefined;
   resetNativePlayback();
-  player.reset(); score.reset();
+  player.reset(); storedLength=0; score.reset(); $("export-abc").disabled=$("export-sheet").disabled=true;
   score.batch=version?.options.score_batch||4;
   score.cap=version?.options.max_duration;
   showAudio("paused",0,0);
@@ -2254,6 +2345,8 @@ function audioTaskOptions() {
 function showModelReadiness(info) {
   // Never reuse a source from a different model after a service restart.
   if(lastInfo?.model!==info.model) reference=null;
+  // The reference of the last visit comes back once the model it was chosen for is known.
+  if(!lastInfo&&!reference) reference=savedReference(info.model);
   lastInfo=info;
   if(info.readiness==="ready") {
     restoreTaskDraft(info.audio_kind||"music");
@@ -2494,7 +2587,26 @@ function setDownloadFormat(format){
   if ($("download").dataset.session) $("download").href=`/api/sessions/${$("download").dataset.session}/${format}`+(lufs?`?lufs=${lufs}`:"");
 }
 $("download-master").addEventListener("change",()=>setDownloadFormat($("download-format").value));
-setupStudio({t,serverText,uploaded:(version)=>{ loadHistory(); autoplay=false; openVersion(version); }});
+// ACE-Step 1.5 writes Start–End again; the new version joins the library beside the original.
+$("repaint").onclick=async()=>{
+  const song=active, button=$("repaint"), number=(id)=>Number.parseFloat($(id).value);
+  const start=number("repaint-start"), end=number("repaint-end");
+  if(!song||!Number.isFinite(start)||!Number.isFinite(end)||end<=start) { $("repaint-status").textContent=t("repaint.range"); return; }
+  button.disabled=true;
+  $("repaint-status").textContent=t("repaint.working");
+  try {
+    const response=await fetch(`/api/sessions/${song.id}/repaint`,{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({start,end,seed:Math.floor(Math.random()*2**32)})});
+    if(!response.ok) throw new Error((await response.json().catch(()=>({}))).error||String(response.status));
+    const title=(song.song?.title||song.id.slice(0,8)).replace(/[\\/:*?"<>|]/g,"_");
+    const saved=await fetch("/api/library/upload",{method:"POST",body:await response.blob(),headers:{"Content-Type":"audio/flac",
+      "X-Filename":encodeURIComponent(`${title} (${start}-${end} s).flac`),"X-Workspace":encodeURIComponent(song.song?.workspace||"default")}});
+    if(!saved.ok) throw new Error((await saved.json().catch(()=>({}))).error||String(saved.status));
+    $("repaint-status").textContent=t("repaint.done");
+    loadHistory(); autoplay=false; openVersion(await saved.json());
+  } catch(e) { $("repaint-status").textContent=serverText(e.message); }
+  finally { button.disabled=false; }
+};
 $("download-format").addEventListener("change",(event)=>{
   try { localStorage.setItem("download-format",event.target.value); } catch (error) {}
   setDownloadFormat(event.target.value);
@@ -2502,7 +2614,17 @@ $("download-format").addEventListener("change",(event)=>{
 {
   let saved=null;
   try { saved=localStorage.getItem("download-format"); } catch (error) {}
-  setDownloadFormat(["flac","mp3","wav"].includes(saved) ? saved : "flac");
+  setDownloadFormat(["flac","mp3","wav","m4a","opus"].includes(saved) ? saved : "flac");
+  // AAC needs an encoder this computer may not have; say why instead of failing on download.
+  fetch("/api/export/formats").then((r)=>r.ok ? r.json() : null).then((reply)=>{
+    for (const format of reply?.formats || []) {
+      const option=$("download-format").querySelector(`option[value="${format.id}"]`);
+      if (!option || format.available) continue;
+      option.disabled=true;
+      option.title=format.reason || "";
+      if ($("download-format").value===format.id) setDownloadFormat("flac");
+    }
+  }).catch(()=>{});
 }
 
 // The musical score panel can fill the window; the piano roll redraws itself when its size changes.
@@ -2524,6 +2646,8 @@ $("score-fullscreen").onclick=event=>{
   setScoreExpanded(!$("score-panel").classList.contains("expanded"));
 };
 // Leaving native full screen (Esc) also restores the panel.
+// A song saved from the Studio joins the library list.
+document.addEventListener("library-changed",()=>{ void loadLibrary(); });
 document.addEventListener("fullscreenchange",()=>{
   if (!document.fullscreenElement && $("score-panel").classList.contains("expanded")) setScoreExpanded(false);
 });
@@ -2612,12 +2736,24 @@ function showReference() {
   $("yue2-direct").disabled=cover;
   slot.dataset.filled=String(Boolean(reference));
   $("reference-clear").hidden=!reference;
+  // Touch browsers have no drag & drop: the button is the only way in there.
+  $("reference-upload").hidden=Boolean(reference);
   $("output-choice").hidden=wholeSongModel()||Boolean(reference);
   // Only a cover that follows a score can move it to another voice's register.
   $("reference-voice-row").hidden=!reference?.abc;
   if(!reference) $("reference-voice").value="0";
   if(reference) $("reference-name").textContent=reference.title;
   else applyStatic(slot);
+  // A score can be pasted for the models that cover a score; 1.5 covers the audio itself.
+  $("reference-paste").hidden=!scoreCovers(lastInfo?.model);
+  // A score-based reference stays with the page: a reload keeps it without transcribing or
+  // pasting it again.
+  if(reference?.abc&&!reference.direct) {
+    store("reference",JSON.stringify({model:lastInfo?.model||"flash",id:reference.id??null,
+      title:reference.title,abc:reference.abc,seconds:reference.seconds}));
+  } else if(!reference) {
+    try { localStorage.removeItem("reference"); } catch { /* storage can be unavailable */ }
+  }
   const note=$("reference-note");
   if(!reference) note.textContent="";
   else if(reference.direct) note.textContent=t("reference.audio");
@@ -2625,6 +2761,45 @@ function showReference() {
   else note.textContent=t("cover.transcribing");
   showGenerate();
 }
+// Whether this model makes a cover from a score (Flash and YuE2) rather than from audio.
+function scoreCovers(model) {
+  return !["ace-step-1.5","ace-step-1.0","audiocpp"].includes(model);
+}
+// The reference kept from the last visit, if it was chosen for this model.
+function savedReference(model) {
+  if(!scoreCovers(model)) return null;
+  try {
+    const saved=JSON.parse(stored("reference")||"null");
+    if(saved?.model===(model||"flash")&&saved.abc&&Number.isFinite(saved.seconds)) {
+      return {id:saved.id,title:saved.title,abc:saved.abc,seconds:saved.seconds,direct:false};
+    }
+  } catch { /* an unreadable entry is dropped */ }
+  return null;
+}
+// A score written or pasted by the listener: the cover lasts as long as the score plays.
+function useScore(source, title) {
+  const model=inspectABC(source,true);
+  if(!model?.bars||!model.limit) throw new Error(t("score.unparsed"));
+  reference={id:null,title,abc:source.trim(),seconds:Math.round(model.limit*100)/100,direct:false};
+  showReference();
+}
+$("reference-paste").onclick=()=>{
+  $("abc-paste").value=reference?.abc||"";
+  $("abc-paste-error").textContent="";
+  $("abc-dialog").showModal();
+  $("abc-paste").focus();
+};
+$("abc-paste-cancel").onclick=()=>$("abc-dialog").close();
+$("abc-paste-use").onclick=()=>{
+  const source=$("abc-paste").value;
+  // The score of a library song keeps the song's name until it is edited.
+  const title=reference?.abc&&reference.abc.trim()===source.trim() ? reference.title :
+    reference?.id ? `${reference.title} *` : t("reference.pasted");
+  try {
+    useScore(source,title);
+    $("abc-dialog").close();
+  } catch(e) { $("abc-paste-error").textContent=e.message; }
+};
 async function setReference(song) {
   if(["audiocpp","ace-step-1.0"].includes(lastInfo?.model)) return;
   const selected={...song,abc:"",direct:lastInfo?.model==="ace-step-1.5"};
@@ -2654,18 +2829,59 @@ async function setReference(song) {
   }
 }
 $("reference-clear").onclick=()=>{ reference=null; showReference(); };
+// Choose a file instead of dragging one in: iOS Safari and other touch browsers have no drag & drop.
+$("reference-upload").onclick=()=>$("reference-file").click();
+$("reference-file").onchange=(e)=>{
+  const file=e.target.files[0];
+  e.target.value="";
+  if(file) return uploadReference(file);
+};
+async function uploadReference(file) {
+  if($("reference-upload").disabled) return;
+  $("reference-upload").disabled=true;
+  $("reference-note").textContent=t("library.uploading",{name:file.name});
+  try {
+    const response=await fetch("/api/library/upload",{method:"POST",body:file,headers:{
+      "Content-Type":file.type||"application/octet-stream","X-Filename":encodeURIComponent(file.name),
+      "X-Workspace":encodeURIComponent(workspace||"default")}});
+    if(!response.ok) throw new Error((await response.json().catch(()=>({}))).error||t("error.request",{status:response.status}));
+    const version=await response.json();
+    loadHistory();
+    await setReference({id:version.id,title:version.song?.title||file.name});
+  } catch(err) { $("reference-note").textContent=serverText(err.message); }
+  finally { $("reference-upload").disabled=false; }
+}
 $("reference").addEventListener("dragover",(e)=>{
-  if(!e.dataTransfer.types.includes(SONG_TYPE)) return;
+  const {types}=e.dataTransfer;
+  if(!types.includes(SONG_TYPE)&&!types.includes("Files")) return;
   e.preventDefault();
   $("reference").dataset.over="true";
 });
 $("reference").addEventListener("dragleave",()=>{ delete $("reference").dataset.over; });
-$("reference").addEventListener("drop",(e)=>{
+$("reference").addEventListener("drop",async(e)=>{
   delete $("reference").dataset.over;
   const data=e.dataTransfer.getData(SONG_TYPE);
-  if(!data) return;
+  // A library drag can also carry its cover image. Claim only the files this slot takes:
+  // audio is uploaded, a score (.abc) is covered as written. Anything else, such as
+  // generation inputs, is left to the page's importer.
+  if(data) {
+    e.preventDefault();
+    setReference(JSON.parse(data));
+    return;
+  }
+  const file=e.dataTransfer.files[0];
+  if(!file) return;
+  if(file.type.startsWith("audio/")||/\.(mp3|wav|flac|m4a|ogg|aac)$/i.test(file.name)) {
+    e.preventDefault();
+    uploadReference(file);
+    return;
+  }
+  if(!/\.abc$/i.test(file.name)||!scoreCovers(lastInfo?.model)) return;
   e.preventDefault();
-  setReference(JSON.parse(data));
+  try {
+    if(file.size>2_000_000) throw new Error(t("score.too_large"));
+    useScore(await file.text(),file.name.replace(/\.abc$/i,""));
+  } catch(err) { $("reference-note").textContent=serverText(err.message); }
 });
 
 // Upload a song into the library.
@@ -3238,3 +3454,16 @@ $("stop-service").onclick=async()=>{
 };
 
 $("sampling-reset").onclick=()=>{ if(samplingDefaults) fillSampling(samplingDefaults); };
+
+// Studio: stems of the current song. Only one of the two players sounds at a time.
+const studio=new Studio({onOpen:()=>player.pause()});
+const beforeMainPlay=player.beforePlay;
+player.beforePlay=()=>{ beforeMainPlay?.(); studio.pause(); };
+$("song-studio").onclick=()=>{ if(active) studio.open(active); };
+async function openStudioFromAddress() {
+  const id=/^#studio=([0-9a-f]{32})$/.exec(location.hash)?.[1];
+  if(!id) return;
+  try { studio.open(await (await fetch(`/api/sessions/${id}`)).json()); } catch(e) { error(e.message); }
+}
+window.addEventListener("hashchange",openStudioFromAddress);
+openStudioFromAddress();

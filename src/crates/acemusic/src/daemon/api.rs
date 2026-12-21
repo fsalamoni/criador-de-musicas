@@ -177,6 +177,8 @@ async fn handler(State(app): State<Arc<App>>, request: Request) -> Response {
     };
     let limit = if path == "/api/library/upload" {
         300_000_000
+    } else if path.ends_with("/stems/references") {
+        50_000_000
     } else if path.ends_with("/cover") {
         // The cover route takes images of any size.
         usize::MAX
@@ -188,6 +190,8 @@ async fn handler(State(app): State<Arc<App>>, request: Request) -> Response {
         Err(_) => {
             let message = if path == "/api/library/upload" {
                 "The audio file must be smaller than 300 MB"
+            } else if path.ends_with("/stems/references") {
+                "The voice reference must be smaller than 50 MB"
             } else {
                 "request too large"
             };
@@ -284,7 +288,11 @@ fn dispatch(
     if !matches!(method, "GET" | "POST") {
         bail!("Not found");
     }
-    let data = if method == "POST" && !path.ends_with("/cover") && path != "/api/library/upload" {
+    let data = if method == "POST"
+        && !path.ends_with("/cover")
+        && !path.ends_with("/stems/references")
+        && path != "/api/library/upload"
+    {
         if body.is_empty() {
             json!({})
         } else {
@@ -371,6 +379,7 @@ fn dispatch(
             .unwrap()
             .stop(data["id"].as_str().context("Missing profile ID")?)?,
         ("GET", "/api/launch") => app.launch.clone(),
+        ("GET", "/api/export/formats") => export_formats(),
         ("GET", "/api/models/installed") => {
             // Recheck the service's directory on demand. A user can add weights
             // while this process is running. Never accept a path from the page.
@@ -761,6 +770,12 @@ fn session_route(
             .unwrap_or("")
     };
     let (id, action) = session_path(path).context("Not found")?;
+    if method == "POST" && action == "stems/references" {
+        return Reply::json(super::stems::upload_reference(app, id, body)?);
+    }
+    if super::stems::valid_action(action) {
+        return super::stems::route(app, method, id, action, &data);
+    }
     if method == "POST" && matches!(action, "pause" | "stop" | "resume" | "retake") {
         return Reply::json(app.control(id, action, data)?);
     }
@@ -876,7 +891,7 @@ fn session_route(
             }
             return Ok(Reply::file(directory.join(filename), "image/png", false));
         }
-        ("GET", format @ ("flac" | "mp3" | "wav")) => {
+        ("GET", format @ ("flac" | "mp3" | "wav" | "opus" | "m4a")) => {
             if job.samples == 0 {
                 bail!("This version has no audio yet");
             }
@@ -891,15 +906,7 @@ fn session_route(
                 "export",
                 json!({"id":id,"samples":job.samples,"format":format,"file":filename,"lufs":lufs}),
             )?;
-            let mut reply = Reply::file(
-                directory.join(filename),
-                match format {
-                    "wav" => "audio/wav",
-                    "mp3" => "audio/mpeg",
-                    _ => "audio/flac",
-                },
-                true,
-            );
+            let mut reply = Reply::file(directory.join(filename), export_media(format), true);
             let title = job.song["title"].as_str().unwrap_or(&id[..8]);
             let encoded =
                 percent_encoding::utf8_percent_encode(title, percent_encoding::NON_ALPHANUMERIC);
@@ -1015,23 +1022,22 @@ fn session_route(
                 result
             }
         }
-        ("GET", "stems") => json!({"stems": STEMS
-            .iter()
-            .filter(|name| directory.join("stems").join(format!("{name}.flac")).is_file())
-            .collect::<Vec<_>>()}),
-        ("POST", "stems") => {
-            if !matches!(job.status.as_str(), "complete" | "stopped") || job.samples == 0 {
-                bail!("Wait until the song has finished");
-            }
-            // The separator shares the GPU: running beside a generation can run either out of memory.
-            app.lend_device("stems", json!({"id": id, "samples": job.samples}))?
-        }
         ("GET", "stems/all.zip") => {
             let filename = format!("stems-{}.zip", new_id());
             let title = job.song["title"].as_str().unwrap_or(&id[..8]).to_string();
+            // The Studio's last separation, as daemon/stems.rs records it.
+            let record: Value = fs::read(directory.join("stems.json"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .context("Separate the song into stems first")?;
+            let names: Vec<Value> = record["stems"]
+                .as_array()
+                .map(|stems| stems.iter().map(|stem| stem["name"].clone()).collect())
+                .unwrap_or_default();
             app.engine().call(
                 "stems_zip",
-                json!({"id": id, "file": filename, "options": job.options, "title": title}),
+                json!({"id": id, "file": filename, "stems": names, "scale": record["scale"],
+                       "options": job.options, "title": title}),
             )?;
             let mut reply = Reply::file(directory.join(filename), "application/zip", true);
             let encoded =
@@ -1067,21 +1073,62 @@ fn session_route(
             )?;
             return Ok(Reply::file(directory.join(filename), "audio/flac", true));
         }
-        ("GET", stem) if stem.starts_with("stems/") => {
-            let path = directory.join(format!("{stem}.flac"));
-            if !path.is_file() {
-                bail!("Separate the song into stems first");
-            }
-            return Ok(Reply::file(path, "audio/flac", false));
-        }
         ("GET", _) => job.public(),
         _ => bail!("Not found"),
     };
     Reply::json(json)
 }
 
-/// The studio's stems, in mixer order; acemusic/studio.py writes them.
-const STEMS: [&str; 6] = ["vocals", "drums", "bass", "guitar", "piano", "other"];
+/// Download formats in menu order. Every one keeps 48 kHz stereo.
+pub(super) const EXPORT_FORMATS: [&str; 5] = ["flac", "mp3", "wav", "m4a", "opus"];
+
+pub(super) fn export_media(format: &str) -> &'static str {
+    match format {
+        "wav" => "audio/wav",
+        "mp3" => "audio/mpeg",
+        "opus" => "audio/ogg",
+        "m4a" => "audio/mp4",
+        _ => "audio/flac",
+    }
+}
+
+/// libsndfile writes every format except AAC, which needs FFmpeg or macOS's afconvert.
+fn aac_encoder() -> Option<PathBuf> {
+    let mut folders: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).collect())
+        .unwrap_or_default();
+    if cfg!(target_os = "macos") {
+        // An app opened from Finder does not get the shell's PATH; see acemusic/host/tools.py.
+        folders
+            .extend(["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"].map(PathBuf::from));
+    }
+    let ffmpeg = if cfg!(windows) {
+        "ffmpeg.exe"
+    } else {
+        "ffmpeg"
+    };
+    folders
+        .iter()
+        .map(|folder| folder.join(ffmpeg))
+        .find(|path| path.is_file())
+        .or_else(|| {
+            let system = PathBuf::from("/usr/bin/afconvert");
+            (cfg!(target_os = "macos") && system.is_file()).then_some(system)
+        })
+}
+
+fn export_formats() -> Value {
+    let aac = aac_encoder().is_some();
+    json!({"formats": EXPORT_FORMATS.iter().map(|format| {
+        let available = *format != "m4a" || aac;
+        json!({
+            "id": format,
+            "media": export_media(format),
+            "available": available,
+            "reason": (!available).then_some("AAC needs FFmpeg. Install FFmpeg to export M4A."),
+        })
+    }).collect::<Vec<_>>()})
+}
 
 /// The same routes accepted by server.SESSION_PATH, shared with the loopback proxy.
 pub(super) fn session_path(path: &str) -> Option<(&str, &str)> {
@@ -1095,6 +1142,8 @@ pub(super) fn session_path(path: &str) -> Option<(&str, &str)> {
                     | "wav"
                     | "flac"
                     | "mp3"
+                    | "opus"
+                    | "m4a"
                     | "pause"
                     | "stop"
                     | "resume"
@@ -1103,15 +1152,12 @@ pub(super) fn session_path(path: &str) -> Option<(&str, &str)> {
                     | "song"
                     | "cover"
                     | "score"
-                    | "stems"
                     | "repaint"
-            ) || action == "stems/all.zip"
-                || action
-                    .strip_prefix("stems/")
-                    .is_some_and(|name| STEMS.contains(&name)) =>
+            ) || action == "stems/all.zip" =>
         {
             (id, action)
         }
+        Some((id, action)) if super::stems::valid_action(action) => (id, action),
         Some(_) => return None,
         None => (remainder, ""),
     };

@@ -1,43 +1,17 @@
 # Estúdio
 
-Abra uma música pronta e expanda **Estúdio** logo abaixo dela.
+O Estúdio agora é o da versão oficial 0.3.3: abra uma música pronta e clique **Faixas**. Lá ficam a separação em até 12 faixas (modelos audio.cpp), o mixer, a transcrição para MIDI com piano roll, a troca de voz e a transcrição da letra. A documentação dele é a oficial: [docs/APP.md](docs/APP.md) e [docs/API.md](docs/API.md#stems).
 
-1. **Separar em faixas** divide a música em voz, bateria, baixo, guitarra, piano e outros. Somadas, as seis faixas dão a música original.
-2. Cada faixa tem mudo (M), solo (S), volume, pan, EQ de três bandas (graves em 200 Hz, médios em 1 kHz, agudos em 5 kHz) e envio para reverb. Clique duas vezes num controle para zerá-lo.
-3. Abaixo das faixas: início e fim do trecho, fade in, fade out e um compressor no master.
-4. **Baixar mixagem (WAV)** renderiza a mixagem no navegador em WAV 24 bits. **Salvar mixagem na biblioteca** guarda a mixagem como uma música nova, que depois pode ser baixada com o volume de entrega.
-5. **Faixas + projeto Reaper (ZIP)** traz as faixas em WAV 24 bits e um projeto que abre tudo alinhado no Reaper. Outros programas (Ableton, FL Studio, Logic, Pro Tools) importam os WAV direto.
+Esta versão acrescenta ao Estúdio oficial:
 
-O menu de **download** de qualquer música agora tem o volume de entrega: volume de audição (o padrão), streaming −14 LUFS, podcast −16 LUFS ou TV/rádio −23 LUFS. Nos volumes de entrega os picos ficam abaixo de −1 dBTP.
-
-## O separador
-
-A primeira separação instala o [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) (MIT) num ambiente próprio, junto dos dados do serviço, e baixa dois modelos. Esse ambiente usa o PyTorch do próprio ACE Music, então roda na mesma GPU. Precisa de internet só nessa primeira vez.
-
-| Passo | Modelo | Faixas | Pesos |
-| --- | --- | --- | --- |
-| 1 | Mel-Band RoFormer de voz (Kimberley Jensen) | voz, instrumental | da comunidade: confira os termos antes de vender |
-| 2 | HT-Demucs 6 faixas (Meta), sobre o instrumental | bateria, baixo, guitarra, piano, outros | MIT |
-
-*Outros* é a música menos as outras cinco faixas: o que os modelos não pegam (voz que vazou, efeitos) vai para lá, para nada se perder.
-
-O modelo de música continua carregado enquanto o separador roda. Se faltar memória na GPU, a separação recomeça na CPU, que é mais lenta.
-
-Medido em 19/12/2026 numa RTX 5060 Ti 16 GB (Windows, torch 2.14 cu130), com o serviço ligado e o modelo de música na GPU, numa música de 312 s:
-
-| | Tempo |
-| --- | --- |
-| Instalar o separador (pip com cache) | 19 s |
-| Primeira separação, baixando os modelos (~970 MB) | 174 s |
-| Separações seguintes | 73 a 93 s (cerca de 4x mais rápido que a música) |
-
-Coube na GPU junto com o modelo de música (a placa chegou a 15,2–16,0 GB no total) e não precisou da CPU.
-
-As faixas ficam guardadas com a música (pasta `stems/`) e são reaproveitadas.
+- **Stems + Reaper (ZIP)**, ao lado de **Exportar a mixagem em WAV**, depois de separar: todas as faixas em WAV 32 bits float, no volume da música (somadas dão a música), um projeto `project.rpp` que abre tudo alinhado no Reaper, a letra e `song.json` com BPM, tom e compasso. Outros programas (Ableton, FL Studio, Logic, Pro Tools) importam os WAV direto.
+- **Volume de entrega** no menu de download de qualquer música: volume de audição (o padrão), streaming −14 LUFS, podcast −16 LUFS ou TV/rádio −23 LUFS. Nos volumes de entrega os picos ficam abaixo de −1 dBTP.
+- **Refazer um trecho**, logo abaixo da música (veja abaixo).
+- O **contador de caracteres** embaixo da letra e a memória dos **passos do DiT** entre visitas.
 
 ## Refazer um trecho
 
-Preencha **Início** e **Fim** no Estúdio e clique **Refazer do início ao fim (ACE-Step 1.5)**. O [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) Turbo (MIT) escreve de novo só esse trecho, com a mesma descrição e letra, e o resto da gravação fica intacto, com transições de 50 ms nas emendas. A nova versão vai para a biblioteca ao lado da original; cada clique sorteia outra tentativa.
+Abra **Refazer um trecho** embaixo da música, preencha **Início** e **Fim** e clique **Refazer do início ao fim (ACE-Step 1.5)**. O [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) Turbo (MIT) escreve de novo só esse trecho, com a mesma descrição e letra, e o resto da gravação fica intacto, com transições de 50 ms nas emendas. A nova versão vai para a biblioteca ao lado da original; cada clique sorteia outra tentativa.
 
 - **Estender**: com Fim depois do fim da música (até 600 s no total), o mesmo botão continua a música a partir do Início. Ponha o Início alguns segundos antes do fim atual, para o modelo ouvir de onde continuar.
 - Precisa do ACE-Step 1.5 baixado uma vez: `acemusic setup --model ace-step-1.5 --step-lm 0.6B --step-dit turbo`.
@@ -51,4 +25,4 @@ Descrição e letra juntas cabem em 4.096 caracteres, o tamanho com que o modelo
 
 ## API
 
-Ver [docs/API.md](docs/API.md#stems): `POST /api/sessions/{id}/stems`, `GET /api/sessions/{id}/stems/{faixa}`, `GET /api/sessions/{id}/stems/all.zip` e `?lufs=-14` nos downloads.
+`GET /api/sessions/{id}/stems/all.zip`, `POST /api/sessions/{id}/repaint` e `?lufs=-14` nos downloads; ver [docs/API.md](docs/API.md).

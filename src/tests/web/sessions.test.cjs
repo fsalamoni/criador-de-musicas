@@ -324,6 +324,46 @@ test('song attribution follows saved options, including legacy Flash and uploade
   assert.equal(ctx.$('song-source').children.length, 0);
 });
 
+test('a pasted score becomes the reference and is kept for the same model only', () => {
+  const saved = new Map();
+  const elements = new Map();
+  const $ = id => {
+    if (!elements.has(id)) elements.set(id, Object.assign(element(), { textContent: '', value: '', hidden: false, focus() {} }));
+    return elements.get(id);
+  };
+  $('form').elements = { yue2_cot: { value: '' }, lyrics: { value: '' } };
+  const ctx = vm.createContext({
+    $, t: key => key, serverText: String, applyStatic() {}, showGenerate() {}, wholeSongModel: () => false,
+    store: (key, value) => saved.set(key, value), stored: key => saved.get(key),
+    localStorage: { removeItem: key => saved.delete(key) },
+    // Flash reports no model name; a score is anything with a K: line here.
+    inspectABC: source => (/^K:/m.test(source) ? { bars: 2, limit: 8.004 } : null),
+    reference: null, lastInfo: {},
+  });
+  vm.runInContext(section('function showReference()', '$("reference-clear").onclick'), ctx);
+  $('abc-paste').value = 'no score here';
+  $('abc-paste-use').onclick();
+  assert.equal($('abc-paste-error').textContent, 'score.unparsed');
+  assert.equal(ctx.reference, null);
+  $('reference-paste').onclick();
+  assert.equal($('abc-dialog').open, true);
+  $('abc-paste').value = 'X:1\nK:C\nCDEF|GABc|\n';
+  $('abc-paste-use').onclick();
+  assert.equal($('abc-dialog').open, false);
+  assert.equal(ctx.reference.title, 'reference.pasted');
+  assert.equal(ctx.reference.seconds, 8);
+  assert.equal(ctx.reference.id, null);
+  assert.equal(JSON.parse(saved.get('reference')).model, 'flash');
+  // A reload brings it back for Flash, not for a model that covers audio or another one.
+  assert.equal(ctx.savedReference(undefined).abc, 'X:1\nK:C\nCDEF|GABc|');
+  assert.equal(ctx.savedReference('ace-step-1.5'), null);
+  assert.equal(ctx.savedReference('yue2'), null);
+  assert.equal($('reference-paste').hidden, false);
+  ctx.reference = null;
+  ctx.showReference();
+  assert.equal(saved.has('reference'), false);
+});
+
 test('stage counters follow the active song and never invent a percentage for automatic length', async () => {
   const ctx = page(async () => json({
     status: 'paused', events: [], progress: { stage: 'first_window', current: 128, total: 384 },
@@ -521,6 +561,124 @@ test('a file dropped on the page is imported like one chosen with the button', a
   assert.deepEqual(applied, ['Dropped', 'Chosen']);
 });
 
+test('the reference slot uploads a chosen audio file for browsers without drag & drop', async () => {
+  const elements = new Map();
+  const requests = [];
+  const references = [];
+  let refreshed = 0;
+  const ctx = vm.createContext({
+    $(id) {
+      if (!elements.has(id)) elements.set(id, { click() { this.clicked = true; } });
+      return elements.get(id);
+    },
+    t: (key, values) => key === 'library.uploading' ? `uploading ${values.name}` : key,
+    serverText: String, workspace: 'default', loadHistory() { refreshed++; },
+    setReference(song) { references.push(song); },
+    fetch: async (url, init) => {
+      requests.push([url, init.headers['X-Filename']]);
+      return { ok: true, json: async () => ({ id: 'U1', song: { title: 'My Track' } }) };
+    },
+  });
+  vm.runInContext(section('$("reference-clear").onclick', '$("reference").addEventListener("dragover"'), ctx);
+
+  ctx.$('reference-upload').onclick();
+  assert.equal(ctx.$('reference-file').clicked, true);
+
+  const input = { files: [{ name: 'track.mp3', type: 'audio/mpeg' }], value: 'track.mp3' };
+  await ctx.$('reference-file').onchange({ target: input });
+  assert.deepEqual(requests, [['/api/library/upload', 'track.mp3']]);
+  assert.equal(input.value, '');
+  assert.deepEqual(JSON.parse(JSON.stringify(references)), [{ id: 'U1', title: 'My Track' }]);
+  assert.equal(refreshed, 1);
+  assert.equal(ctx.$('reference-upload').disabled, false);
+
+  // A refused upload reports the server's reason and leaves the slot empty.
+  ctx.fetch = async () => ({ ok: false, json: async () => ({ error: 'The audio file must be smaller than 300 MB' }) });
+  await ctx.$('reference-file').onchange({ target: { files: [{ name: 'huge.wav', type: '' }], value: '' } });
+  assert.equal(ctx.$('reference-note').textContent, 'The audio file must be smaller than 300 MB');
+  assert.equal(references.length, 1);
+  assert.equal(ctx.$('reference-upload').disabled, false);
+});
+
+test('a WAV dropped on Reference uploads once, leaving library songs and inputs JSON alone', async () => {
+  const ctx = page();
+  const listeners = {}, requests = [], references = [];
+  ctx.$('reference').addEventListener = (type, fn) => { listeners[type] = fn; };
+  Object.assign(ctx, {
+    SONG_TYPE: 'application/x-ace-song', workspace: 'My workspace',
+    setReference: song => references.push(song.id),
+    fetch: async (url, init) => {
+      requests.push([url, init.body, init.headers['X-Workspace']]);
+      return {ok:true, json:async () => ({id:'upload'})};
+    },
+  });
+  vm.runInContext(section('$("reference-clear").onclick', '// Upload a song into the library.'), ctx);
+  const drop = (file, song = '') => ({
+    dataTransfer: {types: song ? [ctx.SONG_TYPE, 'Files'] : ['Files'], files:[file],
+      getData: type => type === ctx.SONG_TYPE ? song : ''},
+    defaultPrevented:false, preventDefault() { this.defaultPrevented = true; },
+  });
+  const wav = {name:'Demo.WAV', type:''};
+  const event = drop(wav);
+  listeners.dragover(event);
+  assert.equal(ctx.$('reference').dataset.over, 'true');
+  const audio = drop(wav);
+  listeners.drop(audio);
+  assert.equal(audio.defaultPrevented, true); // The page must not try to read it as JSON.
+  listeners.drop(drop(wav));
+  await nextTurn();
+  assert.deepEqual(requests, [['/api/library/upload', wav, 'My%20workspace']]);
+  assert.deepEqual(references, ['upload']);
+  const json = drop({name:'inputs.json', type:'application/json'});
+  listeners.drop(json);
+  assert.equal(json.defaultPrevented, false);
+  listeners.drop(drop(wav, JSON.stringify({id:'library'})));
+  assert.deepEqual(references, ['upload', 'library']);
+  assert.equal(requests.length, 1);
+});
+
+test('Reference takes a dropped score and audio, and leaves inputs JSON to the page importer', async () => {
+  const ctx = page();
+  const slot = {}, window = {}, uploads = [], scores = [], imported = [];
+  ctx.$('reference').addEventListener = (type, fn) => { slot[type] = fn; };
+  Object.assign(ctx, {
+    SONG_TYPE: 'application/x-ace-song', lastInfo: { model: 'flash' },
+    window: { addEventListener(type, fn) { window[type] = fn; } },
+    importGenerationInputs: file => imported.push(file.name),
+  });
+  vm.runInContext(section('function scoreCovers(', '// The reference kept from the last visit') +
+    section('$("reference-clear").onclick', '// Upload a song into the library.') +
+    section('window.addEventListener("dragover"', 'function changeState('), ctx);
+  Object.assign(ctx, {
+    uploadReference: file => uploads.push(file.name),
+    useScore: (source, title) => scores.push([source, title]),
+  });
+  // The browser runs the slot's listener first, then the page's.
+  const drop = async file => {
+    const event = {
+      dataTransfer: { types: ['Files'], files: [file], getData: () => '' },
+      defaultPrevented: false, preventDefault() { this.defaultPrevented = true; },
+    };
+    await slot.drop(event);
+    window.drop(event);
+    return event.defaultPrevented;
+  };
+  const text = (name, body, type = '') => ({ name, type, size: body.length, text: async () => body });
+
+  assert.equal(await drop(text('Tune.ABC', 'X:1\nK:C\nCDEF|')), true);
+  assert.equal(await drop({ name: 'Demo.wav', type: 'audio/wav' }), true);
+  assert.equal(await drop(text('inputs.json', '{}', 'application/json')), true);
+  assert.deepEqual(scores, [['X:1\nK:C\nCDEF|', 'Tune']]);
+  assert.deepEqual(uploads, ['Demo.wav']);
+  assert.deepEqual(imported, ['inputs.json']);
+
+  // 1.5 covers the recording: a score dropped there is not taken as a reference.
+  ctx.lastInfo = { model: 'ace-step-1.5' };
+  await drop(text('Tune.abc', 'X:1\nK:C\nCDEF|'));
+  assert.equal(scores.length, 1);
+  assert.deepEqual(imported, ['inputs.json', 'Tune.abc']);
+});
+
 test('a saved preview can be reused without changing the original session', () => {
   const ctx = vm.createContext({});
   vm.runInContext(section('function planOnly(', 'function modelScore(') +
@@ -591,6 +749,35 @@ test('desktop inputs travel in the fragment and browsers keep blob downloads', (
   }
 });
 
+test('desktop scores travel in the fragment and browsers keep blob downloads', () => {
+  const abc = 'X:1\nT:Song #1\nK:C\nC D E F |]\n';
+  for (const desktop of [true, false]) {
+    let navigation, clicked, name;
+    const ctx = vm.createContext({
+      DESKTOP_CLIENT: desktop, Blob, URLSearchParams,
+      location: { search: '?client=desktop&save_score=1', assign: url => { navigation = url; } },
+      URL: { createObjectURL: () => 'blob:local' }, setTimeout() {}, t: key => key,
+      document: { body: { append() {} }, createElement: () => ({
+        click() { clicked = this.href; name = this.download; }, remove() {},
+      }) },
+    });
+    vm.runInContext(section('function saveText(', 'const scoreTitle='), ctx);
+    ctx.saveText(abc, 'Song/#1 + 中文', 'abc', 'text/vnd.abc');
+    if (desktop) {
+      assert.equal(clicked, undefined);
+      const [path, fragment] = navigation.split('#');
+      assert.equal(path, '/__desktop/score');
+      const fields = new URLSearchParams(fragment);
+      assert.deepEqual([fields.get('title'), fields.get('format'), fields.get('text')], ['Song/#1 + 中文', 'abc', abc]);
+      assert.throws(() => ctx.saveText('a'.repeat(1_000_001), 't', 'abc', 'text/plain'), /score.too_large/);
+    } else {
+      assert.equal(navigation, undefined);
+      assert.equal(clicked, 'blob:local');
+      assert.equal(name, 'Song_#1 + 中文.abc');
+    }
+  }
+});
+
 test('autoplay waiting for permission does not block the next PCM range', async () => {
   const ctx = page(async () => ({ arrayBuffer: async () => new ArrayBuffer(8) }));
   ctx.autoplay = true;
@@ -602,4 +789,24 @@ test('autoplay waiting for permission does not block the next PCM range', async 
   await ctx.consume({ event: 'audio', start: 0, end: 960000 }, ctx.active, ctx.epoch);
   assert.equal(attempts, 1);
   assert.deepEqual(ctx.player.chunks, [[0, 480000], [480000, 960000]]);
+});
+
+test('a library row shows the song\'s comment under its facts', async () => {
+  const ctx = page(async url => {
+    assert.ok(url.startsWith('/api/sessions?'));
+    return json({ sessions: [
+      { id: 'C', title: 'Commented', status: 'complete', rating: 0, updated: 1, comment: 'Keep the bridge' },
+      { id: 'P', title: 'Plain', status: 'complete', rating: 0, updated: 1 },
+    ] });
+  });
+  Object.assign(ctx, {
+    document: { createElement: element }, URLSearchParams, language: 'en',
+    workspace: '', playlist: '', sort: 'liked', ICON: {}, THUMB: '',
+    clock: () => '0:00', neighbour() {},
+  });
+  vm.runInContext(section('let historyTimer,', '$("history-query").oninput'), ctx);
+  await ctx.loadHistory();
+  const rows = ctx.$('history-list').children;
+  const notes = rows.map(row => row.children[1].children.find(child => child.className === 'song-note')?.textContent);
+  assert.deepEqual(notes, ['Keep the bridge', undefined]);
 });

@@ -15,6 +15,7 @@ The silent demos use sample data in the English interface and shorten the wait f
 - [Pause, stop and regenerate](#pause-stop-and-regenerate)
 - [The score](#the-score)
 - [Cover a song](#cover-a-song)
+- [The Studio](#the-studio)
 - [The library](#the-library)
 - [Settings](#settings)
 - [Stop ACE Music](#stop-ace-music)
@@ -201,13 +202,107 @@ The play button under the score plays the notes alone, without the song.
 
 A cover keeps a song's melody and chords and gives it a new arrangement.
 
-1. With Flash selected, drag a song from the library onto **Reference song**. To inspect or edit its score first, click **Make a cover** in **Current song**.
+1. With Flash selected, drag a song from the library onto **Reference song**. To inspect or edit its score first, click **Make a cover** in **Current song**. To cover a score you already have, press **Paste ABC** on **Reference song** and paste ABC notation with a `K:` line and complete bars, or drop an `.abc` file there; the cover lasts as long as the score plays. The reference stays when the page is reloaded.
 2. Describe the new arrangement and check the lyrics. Flash fills an empty lyrics box if the song has lyrics. Adjust the vocal register if needed.
 3. Press **Generate**.
 
 To cover a recording of your own, add it first with **Upload audio**.
 
 A song that was generated with a score is covered directly. Any other song has to be turned into a score first, which needs SheetSage2, a separate download. The first time, the page shows the steps to install it; [COVER.md](COVER.md) has them too.
+
+## The Studio
+
+The Studio splits a song into stems (vocals, drums, bass and others), lets you listen to them, transcribe them to MIDI, sing the vocal in another voice or with new words, and save the result as a new song. It works for every song in the library, generated or uploaded, once it has finished.
+
+<p align="center"><img src="images/studio-page.png" width="900" alt="The Studio: the song and its drums and bass stems on one timeline, with the bass track's notes open in the piano roll below"></p>
+
+1. Install a separation model: in the desktop app's Setup, choose **Stems** in the audio.cpp catalog (**To MIDI**, **Voice change**, **Singing synthesis** and **Lyrics** list the other Studio models); from a checkout, see [Stem separation](AUDIOCPP.md#stem-separation) and [Studio tools](AUDIOCPP.md#studio-tools). Each model shows its license, and the license applies to what it makes.
+2. In **Current song**, click **Stems**. Choose a **Separation model** and click **Separate**. HTDemucs is chosen first, then BS-RoFormer. HTDemucs takes about 8 s for a three-minute song on an M5 Max. DeFormer gives 12 stems (guitars, keys, strings, wind and more) but is slow on a Mac: on the same M5 Max it works through about one second of audio every 7.3 s, some 22 minutes for that song, and DeFormer-S about 9 minutes (3.1 s per second). It is meant for a GPU, and the model list marks it slow with its estimate for the song. The stems are kept with the song as Opus, so the next visit opens them at once. While a model works, a bar at the bottom counts the chunks it has finished and, after a few, estimates the time left. The estimate only counts down; a step the model cannot count, or one whose count has stopped moving, shows the time so far instead.
+
+<details>
+<summary>GIF · Separate a song with HTDemucs, then solo, mute and compare with the original (25 s)</summary>
+
+<p align="center"><img src="images/studio-separate.gif" alt="Separate a song with HTDemucs, then solo, mute and compare with the original" width="100%"></p>
+
+</details>
+
+Each track has a row on one timeline, with its waveform and the song's sections marked above (sections with the same letter sound alike).
+
+| Control | What it does |
+| --- | --- |
+| **Original** / **Stems mix** | Plays the song itself, or the stems mixed at their volumes, leaving out muted ones. Switching keeps playing at the same place. |
+| **S** / **M** | Solo and mute |
+| **Audio** / **MIDI** | What the track plays: its recording, or its notes on an instrument that suits it (a voice for vocals, a kit for drums, bass, guitar, piano, keys or a pad). **MIDI** appears once the track has notes, and choosing it switches to **Stems mix**. |
+| Slider | The track's volume |
+| **↓** | Downloads the track in the song's download format (FLAC, MP3, WAV, AAC or Opus) |
+| **⋯** | The track's menu: **Transcribe to MIDI**, and for the vocal **Transcribe lyrics**, **Replace with synthesized singing** and **Change the voice**; a track made in the Studio can be removed |
+| A track's row | Opens its piano roll under the timeline (see below) |
+| **Export the mix as WAV** | Mixes the tracks you hear, at their volumes, into one file; tracks set to **MIDI** are rendered with their instrument |
+| **Save as a new version** | Mixes the recordings you hear, at their volumes, into a new song in the library |
+
+A track with notes shows them in a thin lane under its waveform, never on top of it.
+
+### The piano roll
+
+<details>
+<summary>GIF · Transcribe the bass to MIDI, move a note, add one, save and play it as MIDI (24 s)</summary>
+
+<p align="center"><img src="images/studio-midi.gif" alt="Transcribe the bass to MIDI, move a note, add one, save and play it as MIDI" width="100%"></p>
+
+</details>
+
+Clicking a track opens its notes in a piano roll at the bottom of the Studio; drag its top edge to make it taller. Drums get one row per drum (kick, snare, hi-hat and so on) instead of a keyboard. When a transcription found several instruments, buttons by the title choose which one to edit.
+
+| Do this | To |
+| --- | --- |
+| Drag a note | Move it in time and pitch; the time snaps to the **Snap** grid |
+| Drag a note's right edge | Change its length |
+| Double-click | Add a note, or delete the one under the pointer |
+| Pencil tool | Draw notes by clicking |
+| Drag on empty space | Select the notes inside; Shift-click adds or removes one |
+| Delete / ↑ ↓ / ← → / ⌘Z | Delete, transpose, nudge and undo |
+| Click a key | Hear that note |
+| Wheel / ⌘ + wheel | Scroll / zoom; the strip at the top shows the whole song and where you are |
+| Click the ruler | Move the play position; **Follow** keeps the roll on it |
+
+**Save notes** keeps your edits with the track; the transcriber's own notes are kept too, and **Revert** goes back to them. **Transcribe to MIDI** starts again from the recording. **Export MIDI** and **Export ABC** save the notes as they are now.
+
+Click the timeline to move the play position. Space plays and pauses, Esc goes back. **Separate** again with another model to replace the stems; if that fails or you cancel it, the earlier stems stay.
+
+### Transcribe to MIDI
+
+The **Transcriber** lists the transcription models that are installed ([Studio tools](AUDIOCPP.md#studio-tools)), plus a SheetSage2 score when [SheetSage2](COVER.md) is set up. Each track starts with the model suited to it, and you can pick another:
+
+| Track | First choice | Then |
+| --- | --- | --- |
+| Vocals | ROSVOT | MuScriptor, dettato |
+| Drums | dettato | MuScriptor |
+| The whole song | SheetSage2 score | dettato, MuScriptor |
+| Other instruments | MuScriptor | dettato, SheetSage2 |
+
+The notes are kept with the track. **Export MIDI** saves every instrument the model found; drums go on the General MIDI drum channel.
+
+On a vocal track only the voice is kept: when the model names several instruments, its voice part stays, and notes outside the sung passages are dropped. The note by the title says how many were kept, for example 592 of 599. [Studio tools](AUDIOCPP.md#studio-tools) describes how the sung passages are found.
+
+### Lyrics
+
+A vocal track's piano roll has a **Lyrics** panel beside it. Choose a lyrics model and click **Transcribe lyrics**: the words come back as timed lines, the line being sung is marked while the song plays, and clicking a line moves there. Qwen3-ASR hears 30 languages and Chinese dialects; on an M5 Max it took about 12 s for a three-minute song. **Sing these lyrics with a new voice** opens **Replace with synthesized singing** with these lines as the words, and a song without lyrics of its own starts from them too.
+
+### A new voice or new words
+
+<details>
+<summary>GIF · Transcribe the vocal's lyrics, then give it the voice of another song (31 s)</summary>
+
+<p align="center"><img src="images/studio-vocals.gif" alt="Transcribe the vocal's lyrics, then give it the voice of another song" width="100%"></p>
+
+</details>
+
+Both work on the vocal track and keep the accompaniment. The result is a new row under the original, labelled with where it came from, so you can compare them with solo and mute and then **Save as a new version**.
+
+- **Change the voice** keeps the melody, the words and the timing and gives the vocal the voice of a reference. SoulX-Singer SVC is the default; Seed-VC is the other choice.
+- **Replace with synthesized singing** sings the lyrics again on the vocal's melody with SoulX-Singer SVS, in the reference's voice. The lyrics start as the song's and can be edited. For now it sings Mandarin and vocables such as oh, yeah or la; other English words are listed so you can change them. It also needs ROSVOT, which reads the notes.
+
+Both clone a voice zero-shot, from the reference alone, with no training. The reference voice is the vocal of another song you have separated, or a recording you upload. For an uploaded recording, singing synthesis also asks for the words it sings. **Pitch shift** moves the new voice by semitones. On an M5 Max, for a 172 s song, a new voice took about 170 s with SoulX-Singer and 437 s with Seed-VC, and new singing about 165 s. The page shows each step while it runs, and **Cancel** stops it.
 
 ## The library
 
@@ -228,7 +323,7 @@ A song that was generated with a score is covered directly. Any other song has t
 | **Newest** / **Oldest** / **Most liked** | The order |
 | **List** / **Covers** | Rows, or a grid of cover images |
 
-A click on a song makes it the current song. In **Current song**, **Workspace** moves the song to another workspace and **Playlists** adds it to playlists or removes it.
+A click on a song makes it the current song. In **Current song**, **Workspace** moves the song to another workspace and **Playlists** adds it to playlists or removes it. **Comment**, under the lyrics, keeps a note about the song for yourself: it is saved as you type, shown under the song in the library, and found by the library search.
 
 In **Current song**, choose **Delete song**, or press the bin on the song's row in the library, and confirm to permanently remove the song, its library files and all playlist entries. Copies you downloaded stay on disk. A song that is still being made can be deleted once it has stopped or finished.
 

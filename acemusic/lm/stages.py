@@ -5,6 +5,7 @@ stage; ``LMStages.run`` drives the stages, keeps the resumable token cursor and 
 """
 
 import json
+import os
 from pathlib import Path
 from queue import Queue
 import re
@@ -17,7 +18,7 @@ from . import contract
 from ..host.encoding import utf8_streams
 from ..host.loading import WarmupTimer, model_load, report_model_loads
 from ..host.logging_setup import configure, get_logger
-from ..options import SAMPLING_DEFAULTS
+from ..options import SAMPLING_DEFAULTS, score_metas
 from ..host.triton_debug import install as install_triton_debug
 
 log = get_logger("lm")
@@ -221,6 +222,26 @@ def given_plan_prefix(text, given):
             cut = min(later) if later else text.index("</think>")
         return text[:cut] + f"{key}: {given[key]}\n"
     return None
+
+
+SCORE_FIELDS = ("bpm", "keyscale", "timesignature")
+
+
+def plan_following_score(plan, score, given):
+    """The plan with the tempo, key and metre its score states, where the request gave none.
+
+    The model writes the plan before the score, and when it chooses these values itself the
+    two can disagree (issue #188): a plan in 2 over a score in 4/4, or 176 BPM over Q:1/4=86.
+    The music tokens are written after both, the DiT reads the plan's values and the score is
+    what is exported, so the score's header decides. A value the request gave stays, since it
+    was already written into the plan. Returns None when nothing changes.
+    """
+    written = contract.parse_cot_metadata(plan)
+    followed = plan
+    for key, value in score_metas(score).items():
+        if key in SCORE_FIELDS and key not in given and str(written.get(key)) != str(value):
+            followed = contract.replace_cot_field(followed, key, str(value))
+    return None if followed == plan else followed
 
 
 def completed_metadata(text, parse):
@@ -713,6 +734,13 @@ class LMStages:
                     state["abc"] = score.removesuffix("</abc>")
                     state["abc_prompt_ids"] = state["prefix"]
                     state["abc_tokens"] = state["ids"]
+                    followed = plan_following_score(state["plan"], state["abc"], given)
+                    if followed is not None:
+                        meta = contract.parse_cot_metadata(followed)
+                        condition = {**state["condition"], **{key: meta.get(key) for key in SCORE_FIELDS}}
+                        state.update(plan=followed, metadata=meta, condition=condition)
+                        # The DiT condition prepared from the first plan is encoded again.
+                        emit("metadata", metadata=meta, condition=condition, source="score")
                     if not o["music"]:
                         break
                     state.update(
@@ -802,6 +830,8 @@ def serve(load, checkpoint: Path, *, backend: str, apc: bool = False):
                     traceback.print_exc()
                     emit("error", message=str(error))
                 emit("group_end")
+                if getattr(model, "dead", False) is True:
+                    break
                 continue
             try:
                 # The target and speculative drafter share one inference operation.
@@ -811,5 +841,20 @@ def serve(load, checkpoint: Path, *, backend: str, apc: bool = False):
             except Exception as error:
                 traceback.print_exc()
                 emit("error", message=str(error))
+            if getattr(model, "dead", False) is True:
+                break
     finally:
-        model.close()
+        # Read before closing: closing the engine marks it as errored too, and an ordinary
+        # shutdown must not look like a dead engine.
+        dead = getattr(model, "dead", False) is True
+        try:
+            model.close()
+        finally:
+            if dead:
+                # The engine's process has died, so every later job would fail too. The worker
+                # ends after reporting the error: its parent sees the stream close and starts a
+                # new worker for the next song instead of sending it to this one. os._exit, as
+                # threads the dead engine left behind could keep an ordinary exit waiting.
+                log.error("the language model engine stopped; the worker exits")
+                output.flush()
+                os._exit(1)
