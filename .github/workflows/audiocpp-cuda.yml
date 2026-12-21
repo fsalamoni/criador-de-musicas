@@ -32,6 +32,8 @@ jobs:
       - name: Build
         env:
           CUDAARCHS: ${{ inputs.arch || '120' }}
+          # The runner's Visual Studio is newer than this toolkit's list; the compiler itself works.
+          CUDAFLAGS: -allow-unsupported-compiler
         run: |
           python -m pip install ninja
           python src/tools/audiocpp/install.py --backend cuda --portable --jobs 4 --output engine-stage
