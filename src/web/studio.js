@@ -460,7 +460,10 @@ export class Studio {
     // The model list is small and the song is not: show the models while the audio loads.
     const id = this.id;
     request(`/api/sessions/${id}/stems`).then((state) => {
-      if (this.id === id && !this.state) this.showModels(state, state);
+      if (this.id !== id || this.state) return;
+      this.showModels(state, state);
+      // A separation under way shows its progress at once, not after the song has loaded.
+      if (state.status === "running") this.status(t("studio.separating", {model: state.model}), true, state.progress);
     }, () => {});
     try {
       const response = await fetch(`/api/sessions/${this.id}/wav`);
