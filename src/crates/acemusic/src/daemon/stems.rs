@@ -163,6 +163,25 @@ fn metadata(app: &App, id: &str) -> Value {
     found
 }
 
+/// Separations the service was running when it stopped start again, so a song never loses one.
+// ponytail: track tasks (conversion, notes) are not resumed; their full request is not stored.
+pub(super) fn resume(app: &Arc<App>) {
+    let Ok(entries) = fs::read_dir(&app.root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let directory = entry.path();
+        let state = read_state(&directory);
+        if state["status"] != "running" {
+            continue;
+        }
+        let id = entry.file_name().to_string_lossy().into_owned();
+        if let Err(error) = start(app, &id, &directory, &json!({"model": state["model"]})) {
+            eprintln!("Resuming the separation of {id}: {error}");
+        }
+    }
+}
+
 fn start(app: &Arc<App>, id: &str, directory: &Path, data: &Value) -> Result<Value> {
     let job = app.store.lock().unwrap().get(id)?;
     if !matches!(job.status.as_str(), "complete" | "stopped") || job.samples == 0 {

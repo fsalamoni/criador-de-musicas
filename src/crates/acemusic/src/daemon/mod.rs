@@ -1237,6 +1237,7 @@ fn serve_once(
         }
     }
     app.import()?;
+    stems::resume(&app);
     let scheduler_app = app.clone();
     let mut switching = pending.take();
     let scheduler = std::thread::spawn(move || {
