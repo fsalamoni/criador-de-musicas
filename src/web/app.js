@@ -5,6 +5,7 @@ import {Studio} from "/studio.js";
 import {applyStatic, help as helpText, language, languageNames, languages, serverText, setLanguage, t} from "/i18n.js";
 import {savePrompt, setupPrompts} from "/prompts.js";
 import {setupProfile} from "/profile.js";
+import {applyVoices, setupVoice} from "/voice.js";
 
 const $ = (id) => document.getElementById(id);
 const STATES = ["idle","queued","running","pausing","paused","stopped","complete","failed"];
@@ -1730,15 +1731,19 @@ $("form").addEventListener("submit",(e)=>{
 // The model reads description and lyrics as one prompt of at most 4096 characters, the length
 // it was trained on; past that the end of the lyrics would be lost, so the form refuses it.
 const TEXT_LIMIT=4096;
+// The chosen voice is written into the text when a song starts; the count includes it.
+const voiceSetup=setupVoice($("voice-panel"),$("form"),helpText,()=>textCount());
+$("voice-title").textContent=helpText("voice.title");
 function textCount() {
-  const {caption,lyrics}=$("form").elements;
-  const used=[...caption.value.trim()].length+(lyrics.disabled?0:[...lyrics.value.trim()].length);
+  const fields=$("form").elements;
+  const {caption,lyrics}=applyVoices(fields.caption.value.trim(),fields.lyrics.disabled?"":fields.lyrics.value.trim(),voiceSetup());
+  const used=[...caption.trim()].length+[...lyrics.trim()].length;
   const values={used,max:TEXT_LIMIT,over:used-TEXT_LIMIT};
   // data-i18n keeps the count right when the page language changes.
   Object.assign($("text-count").dataset,{i18n:"compose.count",i18nValues:JSON.stringify(values)});
   $("text-count").textContent=t("compose.count",values);
   $("text-count").classList.toggle("over",used>TEXT_LIMIT);
-  lyrics.setCustomValidity(used>TEXT_LIMIT?t("compose.too_long",values):"");
+  fields.lyrics.setCustomValidity(used>TEXT_LIMIT?t("compose.too_long",values):"");
 }
 // Once a second also catches text that drafts, prompts or retakes fill in without an input event.
 textCount();
@@ -1810,6 +1815,10 @@ function formRequest(form) {
   if(!values.language) delete values.language;
   if(values.plan_caption_prompt) values.plan_caption_prompt=true;
   values.streaming=!form.elements.streaming.disabled&&form.elements.streaming.checked;
+  const voiced=applyVoices(values.caption,values.lyrics??"",voiceSetup());
+  values.caption=voiced.caption;
+  if(values.lyrics!==undefined) values.lyrics=voiced.lyrics;
+  if(values.plan_caption) values.plan_caption=applyVoices(values.plan_caption,"",voiceSetup()).caption;
   return values;
 }
 

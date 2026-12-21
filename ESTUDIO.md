@@ -10,6 +10,10 @@ Esta versão acrescenta ao Estúdio oficial:
 - O **contador de caracteres** embaixo da letra e a memória dos **passos do DiT** entre visitas.
 - Um **(i)** ao lado de cada seção e campo de **Editar plano** e **Configurações avançadas**: passe o mouse para ler o que ele faz e como muda a música; um clique deixa o texto aberto até clicar em outro lugar. Em português e inglês (os outros idiomas mostram o inglês).
 
+## Voz
+
+Embaixo da letra, **Voz** escolhe quem canta: automático (pelo texto, como antes), um cantor, dueto (Voz A e Voz B, com quem canta cada trecho) ou solista + coral. Cada voz tem gênero, extensão (grave, média, aguda) e característica (calorosa, rouca, suave…). Na hora de gerar, a escolha é escrita em inglês no fim da descrição e na tag de cada trecho cantado (`[Verse 1 - Deep Raspy Male Vocal]`), que é como as letras do treino dizem quem canta; as caixas de texto não mudam. O gênero sai certo quase sempre, mas o timbre exato ainda varia de uma música para outra, porque o modelo não guarda cantores.
+
 ## Refazer um trecho
 
 Abra **Refazer um trecho** embaixo da música, preencha **Início** e **Fim** e clique **Refazer do início ao fim (ACE-Step 1.5)**. O [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) Turbo (MIT) escreve de novo só esse trecho, com a mesma descrição e letra, e o resto da gravação fica intacto, com transições de 50 ms nas emendas. A nova versão vai para a biblioteca ao lado da original; cada clique sorteia outra tentativa.
