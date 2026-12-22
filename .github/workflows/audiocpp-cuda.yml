@@ -1,0 +1,44 @@
+name: audio.cpp CUDA engine (Windows)
+
+# The released Windows engine runs on the CPU, where voice conversion takes about 10 minutes per
+# 13 s. This builds the same pinned engine for one NVIDIA architecture, to copy over it by hand.
+on:
+  push:
+    paths: [.github/workflows/audiocpp-cuda.yml]
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: CUDA architecture (120 = RTX 50 series)
+        default: "120"
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: Jimver/cuda-toolkit@v0.2.24
+        with:
+          cuda: "12.8.1"
+          method: network
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "cufft", "cufft_dev", "visual_studio_integration"]'
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build
+        env:
+          CUDAARCHS: ${{ inputs.arch || '120' }}
+        run: |
+          python -m pip install ninja
+          python src/tools/audiocpp/install.py --backend cuda --portable --jobs 4 --output engine-stage
+          # cuBLAS, cuFFT and the CUDA runtime are not linked statically; the engine finds these beside it.
+          cp "$CUDA_PATH"/bin/cublas64_*.dll "$CUDA_PATH"/bin/cublasLt64_*.dll "$CUDA_PATH"/bin/cufft64_*.dll "$CUDA_PATH"/bin/cudart64_*.dll engine-stage/
+          ls -la engine-stage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audiocpp-cuda-sm${{ inputs.arch || '120' }}-windows
+          path: engine-stage

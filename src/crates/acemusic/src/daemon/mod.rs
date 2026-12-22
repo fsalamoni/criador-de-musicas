@@ -8,6 +8,7 @@ mod launch;
 mod library;
 mod profile;
 mod proxy;
+mod stems;
 mod store;
 mod web_files;
 #[cfg(windows)]
@@ -58,6 +59,9 @@ pub struct App {
     assigned_jobs: Mutex<Vec<String>>,
     closing: AtomicBool,
     restart: AtomicBool,
+    /// An engine operation has unloaded the resident models and holds the device.
+    lending: AtomicBool,
+    separations: stems::Running,
 }
 
 impl App {
@@ -190,7 +194,7 @@ impl App {
         }
         // The listener can still answer while the old executor shuts down.
         // Its intentional disconnect says nothing about the incoming model.
-        if self.restart.load(Ordering::Acquire) {
+        if self.restart.load(Ordering::Acquire) || self.lending.load(Ordering::Acquire) {
             info["readiness"] = json!("warming");
         }
         // Model capacity belongs to the internal executor contract, not the public HTTP schema.
@@ -201,12 +205,39 @@ impl App {
         Ok(info)
     }
 
+    /// Run one engine operation that needs the GPU to itself: no song runs or starts meanwhile.
+    fn lend_device(&self, op: &str, data: Value) -> Result<Value> {
+        {
+            let _admission = self.admission.lock().unwrap();
+            self.require_ready()?;
+            if self.assigned.load(Ordering::Acquire)
+                || !self.current_group()?.is_empty()
+                || self
+                    .store
+                    .lock()
+                    .unwrap()
+                    .jobs()?
+                    .iter()
+                    .any(|job| job.enqueued)
+            {
+                bail!("Wait for queued songs to finish first");
+            }
+            self.lending.store(true, Ordering::Release);
+        }
+        let result = self.engine().call(op, data);
+        self.lending.store(false, Ordering::Release);
+        result
+    }
+
     fn require_ready(&self) -> Result<()> {
         if self.closing.load(Ordering::Acquire) {
             bail!("Service is shutting down");
         }
         if self.profiles.lock().unwrap().active() {
             bail!("A performance profile is running");
+        }
+        if self.lending.load(Ordering::Acquire) {
+            bail!("The studio is using the GPU; try again in a few minutes");
         }
         match self.info.lock().unwrap()["readiness"].as_str() {
             Some("cold") => bail!("Load the resident models before generating"),
@@ -508,7 +539,8 @@ impl App {
         drop(info);
         if model == "audiocpp" {
             if self.launch["audiocpp"] != job.options["audiocpp"]
-                || self.launch["audiocpp_version"] != job.options["audiocpp_version"] {
+                || self.launch["audiocpp_version"] != job.options["audiocpp_version"]
+            {
                 bail!("Select the original audio.cpp model before resuming this song");
             }
             return Ok(());
@@ -578,11 +610,16 @@ impl App {
         if job.loaded {
             return Ok(job);
         }
+        // A version saved from the Studio is only audio, like an upload, but keeps
+        // the options of the song it came from (without the upload's file name).
+        let audio_only =
+            job.parameter_contract["schema"] == "studio" || job.song.get("studio").is_some();
         let result = self.engine().call(
             "validate",
             json!({
                 "id": job.id, "attempt": job.attempt, "options": job.options,
                 "checkpoint": job.checkpoint, "samples": job.saved_samples,
+                "audio_only": audio_only,
             }),
         )?;
         if result["missing"] == true {
@@ -655,7 +692,7 @@ impl App {
     }
 }
 
-fn valid_id(id: &str) -> bool {
+pub(super) fn valid_id(id: &str) -> bool {
     id.len() == 32
         && id
             .bytes()
@@ -972,11 +1009,14 @@ fn serve_once(
             recipe.vae.into(),
         ];
         chosen.environment.clear();
-        chosen.staged = !vllm
-            && (options.get_flag("staged")
-                || chosen.report["applied"]["low_vram"] == true
-                || (mlx && chosen.staged)
-                || (auto_mlx && hardware.ram_bytes.is_some_and(|ram| ram < 24 << 30)));
+        chosen.staged = launch::step15_staged(
+            vllm,
+            options.get_flag("staged"),
+            chosen.staged,
+            chosen.report["applied"]["low_vram"] == true,
+            auto_mlx,
+            hardware.ram_bytes,
+        );
         chosen.report["applied"] = json!({"staged":chosen.staged});
         chosen.report["model"] = json!(acemusic::addons::STEP_MODEL);
         chosen.report["step_lm"] = json!(recipe.lm);
@@ -1135,6 +1175,8 @@ fn serve_once(
         assigned_jobs: Mutex::new(Vec::new()),
         closing: AtomicBool::new(false),
         restart: AtomicBool::new(false),
+        lending: AtomicBool::new(false),
+        separations: stems::Running::default(),
     });
     let mut arguments = vec![
         "--out".into(),
@@ -1198,6 +1240,7 @@ fn serve_once(
         }
     }
     app.import()?;
+    stems::resume(&app);
     let scheduler_app = app.clone();
     let mut switching = pending.take();
     let scheduler = std::thread::spawn(move || {

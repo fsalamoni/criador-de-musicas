@@ -1,7 +1,7 @@
 //! The web page's files, compiled into the program, and a version that changes when any of them does.
 
 /// Every file `static_file` serves.
-const STATIC_PATHS: [&str; 23] = [
+const STATIC_PATHS: [&str; 28] = [
     "/",
     "/app.js",
     "/stage-timeline.js",
@@ -11,8 +11,13 @@ const STATIC_PATHS: [&str; 23] = [
     "/licenses.js",
     "/translations.js",
     "/score.js",
+    "/studio.js",
+    "/studio-roll.js",
+    "/studio-synth.js",
+    "/voice.js",
     "/score-worker.js",
     "/player.js",
+    "/compare.js",
     "/worklet.js",
     "/style.css",
     "/examples.json",
@@ -58,6 +63,22 @@ pub(super) fn static_file(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/javascript; charset=utf-8",
             include_bytes!("../../../../web/app.js"),
         ),
+        "/studio.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/studio.js"),
+        ),
+        "/studio-roll.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/studio-roll.js"),
+        ),
+        "/studio-synth.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/studio-synth.js"),
+        ),
+        "/voice.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/voice.js"),
+        ),
         "/stage-timeline.js" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../../web/stage-timeline.js"),
@@ -93,6 +114,10 @@ pub(super) fn static_file(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/player.js" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../../web/player.js"),
+        ),
+        "/compare.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/compare.js"),
         ),
         "/worklet.js" => (
             "text/javascript; charset=utf-8",

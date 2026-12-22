@@ -80,6 +80,32 @@ def run_job(lm, options, state=None):
 
 
 class PromptTest(unittest.TestCase):
+    def test_audio_retake_rewrites_duration_without_replanning(self):
+        lm = ScriptedLM()
+        options = validate_options({"caption": "A song", "duration": 80, "abc": False})
+        old_plan = "<think>\nbpm: 176\ncaption: A song\nduration: 55\nkeyscale: E major\n</think>"
+        old_prefix = "legacy chat\n" + old_plan + "\n\n"
+        state = {
+            "stage": "music",
+            "plan": old_plan,
+            "prefix": lm.encode(old_prefix),
+            "metadata": contract.parse_cot_metadata(old_plan),
+            "condition": {"duration_seconds": 55},
+            "ids": [lm.first + 4],
+            "music_tokens": [4],
+            "retake_plan_duration": 80,
+        }
+        run_job(lm, options, state)
+        self.assertEqual(lm.prompts, [old_prefix.replace("duration: 55", "duration: 80")])
+        self.assertEqual(lm.starts, [])
+        self.assertEqual(state["music_tokens"], [4, 1, 2, 3])
+        self.assertEqual(state["ids"], [lm.first + i for i in (4, 1, 2, 3)])
+        self.assertEqual(state["metadata"]["duration"], 80)
+        self.assertEqual(state["condition"]["duration_seconds"], 55)
+        self.assertNotIn("retake_plan_duration", state)
+        # The plan aims for 80 s but this fork never cuts a song there: only the 600 s ceiling stops it.
+        self.assertEqual(state["music_limit"], contract.code_generation_budget(contract.MAX_DURATION_SECONDS))
+
     def test_preview_stops_before_music_and_round_trips_all_plan_fields(self):
         preview = validate_options({"caption": "Brief", "abc": False, "music": False})
         events = run_job(ScriptedLM(), preview)
@@ -156,6 +182,36 @@ class PromptTest(unittest.TestCase):
         )
         # The music stage reads the plan with those values.
         self.assertIn("bpm: 120", lm.prompts[-1])
+
+    def test_the_plan_follows_the_metre_tempo_and_key_of_its_own_score(self):
+        """Issue #188: the model writes the plan before the score and the two can disagree.
+        Values the request left to the model follow the score's header; a given value stays."""
+        score = "X:1\nM:2/4\nQ:1/4=86\nL:1/8\nK:Bb\nCDEF|\n</abc>"
+        cases = (
+            ({}, {"bpm": 86, "keyscale": "B♭ major", "timesignature": "2"}),
+            ({"bpm": 120}, {"bpm": 120, "keyscale": "B♭ major", "timesignature": "2"}),
+        )
+        for given, wanted in cases:
+            lm = ScoringLM(score=score)
+            events = run_job(lm, validate_options({"caption": "A song", "abc": True, **given}))
+            metadata = [v for e, v in events if e == "metadata"]
+            self.assertEqual(len(metadata), 2, given)
+            self.assertNotIn("source", metadata[0])
+            self.assertEqual(metadata[1]["source"], "score")
+            for key, value in wanted.items():
+                self.assertEqual(str(metadata[1]["metadata"][key]), str(value), (given, key))
+                self.assertEqual(str(metadata[1]["condition"][key]), str(value), (given, key))
+            # The music stage reads the corrected plan, and the saved state holds it.
+            for key, value in wanted.items():
+                self.assertIn(f"{key}: {value}\n", lm.prompts[-1])
+            state = [v["state"] for e, v in events if e == "checkpoint"][-1]
+            self.assertEqual(state["condition"]["bpm"], wanted["bpm"])
+            self.assertIn("caption: A song", state["plan"])
+
+    def test_a_score_that_agrees_with_the_plan_leaves_it_alone(self):
+        lm = ScoringLM(score="X:1\nM:4/4\nQ:1/4=176\nL:1/8\nK:E\nCDEF GABc|\n</abc>")
+        events = run_job(lm, validate_options({"caption": "A song", "abc": True}))
+        self.assertEqual([e for e, _ in events].count("metadata"), 1)
 
     def test_a_requested_length_under_30_seconds_stays_in_the_plan(self):
         """The DiT is told the length it renders: 20 s requested is 20 s in the plan and the condition."""

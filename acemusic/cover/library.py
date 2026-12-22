@@ -34,8 +34,15 @@ def read_tags(data: bytes) -> dict:
     tinytag reads ID3, MP4, Vorbis/FLAC, Opus, WAV and AIFF tags from the bytes themselves, so a
     file whose extension does not match its container still works. Lyrics are the "lyrics" tag
     (MP4, Vorbis) or ID3's unsynchronised lyrics frame ("uslt"); the description is the comment.
+    An environment without tinytag gets an error naming it and how to repair, not a bare import failure.
     """
-    from tinytag import TinyTag
+    try:
+        from tinytag import TinyTag
+    except ImportError:
+        raise ValueError(
+            "Reading uploaded songs' titles and lyrics needs tinytag; this Python environment lacks it. "
+            "Reinstall ACE Music, or install tinytag into its environment (pip install tinytag)"
+        ) from None
 
     try:
         tag = TinyTag.get(file_obj=io.BytesIO(data))
@@ -147,7 +154,7 @@ class SheetSage2:
             report = self.run(folder, "--check")
             state.update(report, ready=bool(report.get("ok")))
             if not state["ready"]:
-                state["error"] = "Missing " + ", ".join(report.get("missing", []))
+                state["error"] = report.get("error") or "Missing " + ", ".join(report.get("missing", []))
         except (ValueError, RuntimeError, OSError) as error:
             state.update(ready=False, error=str(error))
         if state["ready"]:
