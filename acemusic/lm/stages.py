@@ -56,6 +56,39 @@ class Cancel:
             self.path.touch()
 
 
+class _HoldEvent:
+    """Thread-safe flag supporting both ``wait`` and polling-free ``wait_clear``."""
+
+    def __init__(self):
+        self._cond = Condition()
+        self._flag = False
+
+    def is_set(self) -> bool:
+        return self._flag
+
+    def set(self):
+        with self._cond:
+            self._flag = True
+            self._cond.notify_all()
+
+    def clear(self):
+        with self._cond:
+            self._flag = False
+            self._cond.notify_all()
+
+    def wait(self, timeout=None) -> bool:
+        with self._cond:
+            if not self._flag:
+                self._cond.wait_for(lambda: self._flag, timeout=timeout)
+            return self._flag
+
+    def wait_clear(self, timeout=None) -> bool:
+        with self._cond:
+            if self._flag:
+                self._cond.wait_for(lambda: not self._flag, timeout=timeout)
+            return not self._flag
+
+
 class Controls:
     """Pause, resume and cancel messages from the coordinator, applied as they arrive.
 
@@ -65,7 +98,7 @@ class Controls:
     """
 
     def __init__(self):
-        self.hold = Event()
+        self.hold = _HoldEvent()
         self.lock = Lock()
         self.cancels = {}
         self.early = set()
@@ -440,6 +473,25 @@ class LMStages:
         maximum = o.get("max_duration") or contract.MAX_DURATION_SECONDS
         state["music_limit"] = contract.code_generation_budget(maximum)
         state["music_id_range"] = [self.first, self.last]
+        target = state.get("retake_plan_duration")
+        if target is not None and state["stage"] == "music":
+            old_plan = state["plan"]
+            old_duration = contract.inferred_duration_seconds(contract.parse_cot_metadata(old_plan), units_per_second=1)
+            if target != old_duration:
+                # Preserve the original chat, including any edited caption and legacy formatting.
+                original_prefix = self.decode(state["prefix"])
+                if original_prefix.count(old_plan) != 1:
+                    raise ValueError("Retake: cannot locate original plan in decoded prefix")
+                new_plan = contract.replace_cot_duration(old_plan, target, units_per_second=1)
+                new_prefix = original_prefix.replace(old_plan, new_plan, 1)
+                new_ids = self.encode(new_prefix)
+                if self.decode(new_ids) != new_prefix:
+                    raise ValueError("Retake: prefix roundtrip mismatch")
+                state.update(plan=new_plan, metadata=contract.parse_cot_metadata(new_plan), prefix=new_ids)
+                # Keep the existing DiT condition for continuity with the retained audio.
+                emit("plan", text=new_plan)
+                emit("metadata", metadata=state["metadata"])
+            state.pop("retake_plan_duration")
         if "abc_cut" in state:
             # Keep original model IDs. An ABC boundary may fall inside a text token.
             cut = state.pop("abc_cut")
