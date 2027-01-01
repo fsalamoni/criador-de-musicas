@@ -22,6 +22,10 @@ Se o [MOSS-Music](https://github.com/OpenMOSS/MOSS-Music) estiver instalado no c
 - O Raio-X procura a pasta `IA que ouve` ao lado da pasta dele, ou a que estiver na variável `ANALISADOR_IA`. Dentro dela ficam `.venv` (o Python da IA), `MOSS-Music` (o código) e `pesos` (o modelo). O Raio-X não instala nem baixa nada disso.
 - Se o ACE Music estiver aberto e parado, ele é pausado e religado no fim, mesmo se der erro ou se você fechar o Raio-X no meio. Se estiver gerando uma música, a IA não começa.
 
+### Sugestões e prompt para o ACE Music Pro online
+
+O Raio-X não cria música. Ele aponta mudanças na letra (abrir com o refrão, repeti-lo no fim, cantar o título, encurtar versos compridos) e monta os campos Title, Style e Lyrics para colar no modo Custom do [acemusic.ai](https://acemusic.ai/create/). As sugestões saem de regras sobre as medidas e a sua letra: nenhum verso novo é inventado. Instrumentos e tipo de voz ficam para você completar.
+
 ## Como a nota é feita
 
 | Bloco | Peso | O que mede |
@@ -48,7 +52,7 @@ Antes dos blocos, o relatório traz um resumo (ponto forte, maior risco, o que f
 
 ## Desenvolvimento
 
-`uv run pytest` roda os testes (uns 40 segundos, sem rede nem placa de vídeo). `analisador/motor.py` mede e dá a nota, `servidor.py` é a API local e `pagina.html` é a tela. `ia.py` pausa o ACE Music e chama a IA, que roda em `ia_modelo.py` com o Python dela; os testes usam uma IA de mentira.
+`uv run pytest` roda os testes (uns 40 segundos, sem rede nem placa de vídeo). `analisador/motor.py` mede e dá a nota, `servidor.py` é a API local e `pagina.html` é a tela. `sugestoes.py` faz as sugestões de letra e o prompt. `ia.py` pausa o ACE Music e chama a IA, que roda em `ia_modelo.py` com o Python dela; os testes usam uma IA de mentira.
 
 ## Plataforma anterior
 

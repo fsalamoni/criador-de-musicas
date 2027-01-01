@@ -70,6 +70,8 @@ audio { width: 100%; margin-top: 14px; height: 40px }
 #prontidao .falta { color: var(--alerta) }
 .corrigir { display: flex; flex-wrap: wrap; gap: 12px; align-items: end }
 .corrigir label { width: 130px } .corrigir .largo { width: 260px }
+.prompt { display: grid; gap: 14px; margin: 14px 0; max-width: 78ch }
+.prompt button { justify-self: start }
 .blocos { display: grid; gap: 14px; margin-top: 14px }
 .bloco { display: grid; grid-template-columns: 260px 1fr 90px; gap: 4px 16px; align-items: center }
 .bloco .barra { height: 12px; background: #d3dfe5 } .bloco .barra i { display: block; height: 100%; background: var(--acao) }
@@ -95,7 +97,7 @@ summary { cursor: pointer; font: 600 20px/1.3 var(--titulo) }
   .cabeca .numero { font-size: 72px }
   .leitura { grid-template-columns: 1fr; gap: 0 } .leitura dd { margin-bottom: 12px }
 }
-@media print { #filme audio, .corrigir, header button, .correcoes button { display: none } body { background: #fff } #filme { print-color-adjust: exact } }
+@media print { #filme audio, .corrigir, header button, .correcoes button, #ace { display: none } body { background: #fff } #filme { print-color-adjust: exact } }
 </style>
 </head>
 <body>
@@ -165,6 +167,13 @@ summary { cursor: pointer; font: 600 20px/1.3 var(--titulo) }
     </div>
 
     <section><h2>O que corrigir primeiro</h2><ol class="correcoes" id="correcoes"></ol></section>
+    <section id="sugestoes-letra" hidden><h2>Sugestões para a letra</h2><dl class="leitura" style="margin-top:14px"></dl></section>
+    <section id="ace" hidden>
+      <h2>Prompt para o ACE Music Pro online</h2>
+      <p class="apoio">O Raio-X não cria música. Se quiser testar as sugestões, abra o <a href="https://acemusic.ai/create/" target="_blank" rel="noopener">acemusic.ai</a>, escolha Create e Custom, e cole cada campo. Confira antes: dá para editar aqui.</p>
+      <div class="prompt"></div>
+      <p class="apoio" id="ace-apoio"></p>
+    </section>
     <section id="pronta" hidden><h2 id="pronta-titulo"></h2><dl class="leitura" id="prontidao" style="margin-top:14px"></dl></section>
     <section><h2>Nota por bloco</h2><div class="blocos" id="blocos"></div></section>
 
@@ -237,7 +246,7 @@ async function analisar(dados, botao, erro) {
   } catch (e) { erro.textContent = e.message; }
   botao.disabled = false; botao.textContent = rotulo;
 }
-const AVISO_IA = "A IA instalada neste computador marca as partes e os refrões e, se faltar, escreve a letra. Leva uns minutos, usa a placa de vídeo e pausa o ACE Music enquanto ouve.";
+const AVISO_IA = "A IA instalada neste computador marca as partes e os refrões e, se faltar, escreve a letra. Leva uns minutos, usa a placa de vídeo e, se o ACE Music estiver aberto neste computador, o pausa enquanto ouve.";
 let temIA = false;
 pedir("/api/ia").then(s => { temIA = s.instalada; if (atual) $("#ia").hidden = !temIA || !arquivo; }).catch(() => {});
 $("#ouvir-ia").onclick = async () => {
@@ -351,6 +360,25 @@ function mostrar(r, doHistorico) {
   $("#ia-apoio").textContent = AVISO_IA;
   $("#letra-ia").hidden = !r.letra_da_ia;
   $("#letra-ia p:last-child").textContent = r.letra_da_ia ? r.letra : "";
+
+  $("#ace").hidden = !r.sugestoes;  // relatórios antigos não têm
+  $("#sugestoes-letra").hidden = !r.sugestoes?.letra.length;
+  if (r.sugestoes) {
+    const { letra, ace } = r.sugestoes;
+    definir($("#sugestoes-letra dl"), letra.map(d => [d.onde, d.texto + (d.aplicada ? " Já está no prompt abaixo." : "")]));
+    $("#ace .prompt").replaceChildren(...[["Title", ace.titulo, 80, 1], ["Style", ace.estilo, 1000, 4], ["Lyrics", ace.letra, 5000, 14]].filter(c => c[1]).flatMap(([nome, texto, limite, linhas]) => {
+      const l = novo("label", nome), campo = novo("textarea"), b = novo("button", `Copiar ${nome}`, "discreto"), conta = novo("span", null, "apoio");
+      campo.rows = linhas; campo.value = texto; campo.style.minHeight = 0; b.type = "button";
+      (campo.oninput = () => { conta.textContent = `${campo.value.length} de ${limite} caracteres`; conta.classList.toggle("erro", campo.value.length > limite); })();
+      b.onclick = async () => {
+        try { await navigator.clipboard.writeText(campo.value); b.textContent = "Copiado"; } catch { campo.select(); b.textContent = "Selecionado: use Ctrl+C"; }
+        setTimeout(() => b.textContent = `Copiar ${nome}`, 2000);
+      };
+      l.append(campo, conta); return [l, b];
+    }));
+    $("#ace-apoio").textContent = [...ace.avisos, `Em Style, acrescente o que o Raio-X não mede: os instrumentos principais e o tipo de voz. Em Advanced, use a duração de ${ace.duracao}.`,
+      "Para tentar manter a sua melodia, envie também a sua gravação como referência. O ACE Music faz isso no modelo v1.1 Preview e não garante a melodia exata."].join(" ");
+  }
 
   const itens = r.correcoes.map(c => {
     const li = novo("li"), corpo = novo("div");

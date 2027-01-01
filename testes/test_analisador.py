@@ -11,7 +11,7 @@ import pytest
 import soundfile
 from fastapi.testclient import TestClient
 
-from analisador import ia, motor, servidor
+from analisador import ia, motor, servidor, sugestoes
 
 SR = 22050
 
@@ -200,6 +200,51 @@ def test_recusas(cliente, tmp_path):
     assert tempo_ruim.status_code == 422
     assert cliente.get("/api/analises/..%2Fsegredo").status_code == 404
     assert cliente.get("/", headers={"host": "site-malicioso.com"}).status_code == 400
+
+
+# ---------- sugestões e prompt ----------
+
+LETRA_LIVRE = """A casa dorme
+E eu não sei de nada
+
+Volta pra mim
+Meu girassol
+
+O dia nasce
+Eu conto as horas e as janelas e as pessoas que passaram por aqui
+A rua canta
+
+Volta pra mim
+Meu girassol"""
+
+
+def relatorio_de(letra, fracas=(), **outros):
+    nomes = ["Entrada da voz", "Primeiro refrão", "Brilho do som"]
+    return {"titulo": "Girassol", "genero": "Pop", "letra": letra, "instrumental": False, "bpm": 96, "tom": "Lá♭ menor", "tom_estimado": False,
+            "gancho": None, "duracao": 300, "medidas": [{"nome": n, "valor": 0.2 if n in fracas else 1} for n in nomes]} | outros
+
+
+def test_prompt_monta_a_letra_e_aplica_as_sugestoes():
+    s = sugestoes.sugerir(relatorio_de(LETRA_LIVRE, ["Entrada da voz", "Brilho do som"]))
+    ace = s["ace"]
+    assert ace["letra"].startswith("[Intro]\nVolta pra mim\n\n[Verse 1]\nA casa dorme\nE eu não sei de nada\n\n[Chorus]\nVolta pra mim\nMeu girassol\n\n[Verse 2]")
+    assert ace["letra"].endswith("[Final Chorus]\nVolta pra mim\nMeu girassol")
+    assert ace["estilo"] == "Pop, 96 BPM, Ab minor, sung in Brazilian Portuguese, vocals enter within the first 5 seconds, no long intro, bright open mix"
+    assert ace["duracao"] == "4:00" and ace["avisos"] == []
+    assert [d["onde"] for d in s["letra"]] == ["Começo", "Final", "Verso comprido"]
+
+
+def test_prompt_respeita_etiquetas_limites_e_instrumental():
+    com_etiqueta = "[Pré-Refrão]\nSobe\n[Refrão 1 - banda toda]\nOutra coisa\n[Solo]\n[Verso 2]\nFim"
+    s = sugestoes.sugerir(relatorio_de(com_etiqueta))
+    assert s["ace"]["letra"].startswith("[Pre-Chorus]\nSobe\n\n[Chorus 1 - banda toda]\nOutra coisa\n\n[Instrumental Break]\n\n[Verse 2]\nFim")
+    assert "não está no refrão" in s["letra"][-1]["texto"]
+    enorme = sugestoes.sugerir(relatorio_de("\n".join(f"verso numero {i}" for i in range(500))))
+    assert "5000" in enorme["ace"]["avisos"][0]
+    vazio = sugestoes.sugerir(relatorio_de("", tom_estimado=True))
+    assert vazio["letra"] == [] and vazio["ace"]["letra"] == "" and "minor" not in vazio["ace"]["estilo"]
+    sem_voz = sugestoes.sugerir(relatorio_de(LETRA_LIVRE, instrumental=True))
+    assert "no vocals" in sem_voz["ace"]["estilo"] and not sem_voz["ace"]["letra"] and not sem_voz["letra"]
 
 
 # ---------- IA de mentira: nada aqui usa a placa nem o ACE Music de verdade ----------

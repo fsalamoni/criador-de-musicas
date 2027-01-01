@@ -21,7 +21,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import ia, motor
+from . import ia, motor, sugestoes
 
 PASTA = Path(os.environ.get("ANALISADOR_PASTA", Path.home() / "Analisador de hits"))
 LIMITE = 200 * 1024 * 1024
@@ -143,6 +143,7 @@ def relatar(medidas, dados, voz, refroes, ouvido=None):
         "instrumental": dados["instrumental"],
         "quando": datetime.now().astimezone().isoformat(timespec="seconds"),
     }
+    relatorio["sugestoes"] = sugestoes.sugerir(relatorio)
     PASTA.mkdir(parents=True, exist_ok=True)
     (PASTA / f"{relatorio['id']}.json").write_text(json.dumps(relatorio, ensure_ascii=False), encoding="utf-8")
     return relatorio
