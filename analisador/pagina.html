@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raio-X da música</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --luz: #e9eff2; --folha: #f8fbfc; --filme: #0e1a22; --filme-2: #1a2b36; --tinta: #14232c;
+  --cinza: #52656f; --linha: #c5d2d9; --osso: #bfe3f2; --acao: #0b5d80; --alerta: #a8380b; --alerta-claro: #ff9a63;
+  --titulo: "Bahnschrift", "DIN Alternate", "Arial Narrow", "Roboto Condensed", sans-serif;
+  --texto: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; background: var(--luz); color: var(--tinta); font: 16px/1.5 var(--texto) }
+header, main { max-width: 1040px; margin: 0 auto; padding: 0 20px }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-top: 24px; padding-bottom: 16px }
+h1, h2, h3, .numero { font-family: var(--titulo); font-weight: 600; line-height: 1.15; margin: 0; text-wrap: balance }
+h1 { font-size: 24px } h2 { font-size: 22px } h3 { font-size: 17px }
+p { margin: 0 }
+button, input, select, textarea { font: inherit; color: inherit }
+button { cursor: pointer }
+:focus-visible { outline: 3px solid var(--acao); outline-offset: 2px }
+.principal { background: var(--acao); color: #fff; border: 0; border-radius: 6px; padding: 12px 22px; font-weight: 600 }
+.principal:hover { background: #084963 } .principal:disabled { opacity: .55; cursor: default }
+.discreto { background: none; border: 0; color: var(--acao); padding: 4px 0; text-decoration: underline; text-underline-offset: 3px }
+.apoio { color: var(--cinza); font-size: 14px }
+.erro { color: var(--alerta); font-weight: 600 }
+.erro:empty { display: none }
+
+#envio { display: grid; grid-template-columns: 1.1fr 1fr; gap: 32px; align-items: start; padding-bottom: 48px }
+#alvo { display: grid; place-content: center; text-align: center; gap: 8px; min-height: 300px; padding: 24px; background: var(--filme); color: #fff;
+  border-radius: 10px; cursor: pointer; position: relative; overflow-wrap: anywhere }
+#alvo:hover, #alvo.sobre { background: var(--filme-2) }
+#alvo:focus-within { outline: 3px solid var(--acao); outline-offset: 3px }
+#alvo input { position: absolute; inset: 0; opacity: 0; cursor: pointer }
+#alvo strong { font: 600 26px/1.2 var(--titulo) }
+#alvo span { color: var(--osso) }
+form { display: grid; gap: 14px }
+label { display: grid; gap: 4px; font-weight: 600; font-size: 14px }
+input[type=text], select, textarea { width: 100%; min-width: 0; background: var(--folha); border: 1px solid #8598a2; border-radius: 6px; padding: 9px 11px; font-weight: 400; font-size: 16px }
+textarea { resize: vertical; min-height: 96px }
+.marcar { display: flex; align-items: center; gap: 8px; font-weight: 400; font-size: 15px }
+.par { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+#historico { grid-column: 1 / -1 }
+#historico ul { list-style: none; margin: 10px 0 0; padding: 0 }
+#historico button { display: grid; grid-template-columns: 48px 1fr auto; gap: 12px; width: 100%; text-align: left; align-items: baseline; background: none;
+  border: 0; border-top: 1px solid var(--linha); padding: 11px 4px }
+#historico button:hover { background: var(--folha) }
+#historico .numero { font-size: 22px }
+#historico span { overflow-wrap: anywhere }
+
+#laudo { display: grid; gap: 36px; padding-bottom: 72px }
+.cabeca { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: center }
+.cabeca .numero { font-size: 92px; line-height: .9; font-variant-numeric: tabular-nums }
+.cabeca .numero small { font-size: 24px; color: var(--cinza) }
+.cabeca div { flex: 1 1 300px; display: grid; gap: 4px }
+.cabeca h2 { font-size: 30px; overflow-wrap: anywhere }
+#filme { background: var(--filme); color: #fff; border-radius: 10px; padding: 18px }
+#filme svg { display: block; width: 100%; height: 190px; cursor: crosshair; touch-action: manipulation }
+#filme .escala { display: flex; justify-content: space-between; color: var(--osso); font-size: 13px; font-variant-numeric: tabular-nums }
+.legenda { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; font-size: 14px }
+.legenda span::before { content: ""; display: inline-block; width: 14px; height: 10px; margin-right: 7px; background: var(--cor) }
+audio { width: 100%; margin-top: 14px; height: 40px }
+.leitura { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 10px 20px; max-width: 78ch }
+.leitura dt { font: 600 17px/1.5 var(--titulo) } .leitura dd { margin: 0; overflow-wrap: anywhere }
+.ouvir { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-top: 14px }
+#prontidao .falta { color: var(--alerta) }
+.corrigir { display: flex; flex-wrap: wrap; gap: 12px; align-items: end }
+.corrigir label { width: 130px } .corrigir .largo { width: 260px }
+.blocos { display: grid; gap: 14px; margin-top: 14px }
+.bloco { display: grid; grid-template-columns: 260px 1fr 90px; gap: 4px 16px; align-items: center }
+.bloco .barra { height: 12px; background: #d3dfe5 } .bloco .barra i { display: block; height: 100%; background: var(--acao) }
+.bloco .barra i.baixo { background: var(--alerta) }
+.bloco b { text-align: right; font-family: var(--titulo); font-size: 19px; font-variant-numeric: tabular-nums }
+.bloco .apoio { grid-column: 1 / -1 }
+.correcoes { list-style: none; padding: 0; margin: 14px 0 0 }
+.correcoes li { display: grid; grid-template-columns: 78px 1fr auto; gap: 4px 18px; padding: 14px 0; border-top: 1px solid var(--linha) }
+.correcoes .ganho { font: 600 21px/1.2 var(--titulo); color: var(--alerta) }
+.correcoes p { max-width: 62ch }
+.rolagem { overflow-x: auto }
+table { border-collapse: collapse; width: 100%; margin-top: 12px; font-size: 15px }
+th, td { text-align: left; padding: 9px 14px 9px 0; border-top: 1px solid var(--linha); vertical-align: top }
+th { font-size: 13px; color: var(--cinza); border: 0 }
+summary { cursor: pointer; font: 600 20px/1.3 var(--titulo) }
+.lancamento { display: grid; gap: 9px; margin: 14px 0 }
+.lancamento label { display: flex; gap: 10px; font-weight: 400; font-size: 16px; align-items: start }
+.lancamento input, .marcar input { width: 18px; height: 18px; margin-top: 3px; accent-color: var(--acao); flex: none }
+@media (max-width: 760px) {
+  #envio { grid-template-columns: 1fr } #alvo { min-height: 210px }
+  .bloco { grid-template-columns: 1fr 90px } .bloco .barra { grid-column: 1 / -1; grid-row: 2 }
+  .correcoes li { grid-template-columns: 70px 1fr } .correcoes li > button { grid-column: 2; justify-self: start }
+  .cabeca .numero { font-size: 72px }
+  .leitura { grid-template-columns: 1fr; gap: 0 } .leitura dd { margin-bottom: 12px }
+}
+@media print { #filme audio, .corrigir, header button, .correcoes button { display: none } body { background: #fff } #filme { print-color-adjust: exact } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Raio-X da música</h1>
+  <button class="discreto" id="nova" hidden>Analisar outra música</button>
+</header>
+<main>
+  <section id="envio">
+    <label id="alvo">
+      <input type="file" id="arquivo" accept="audio/*,.mp3,.wav,.flac,.m4a,.ogg" aria-describedby="alvo-apoio">
+      <strong id="alvo-nome">Escolha ou solte a música aqui</strong>
+      <span id="alvo-apoio">MP3, WAV ou FLAC, de 30 segundos a 15 minutos</span>
+    </label>
+    <form id="ficha">
+      <label>Título <input type="text" name="titulo" maxlength="200" autocomplete="off"></label>
+      <label>Gênero
+        <select name="genero">
+          <option value="">Não informar</option>
+          <option>Sertanejo</option><option>Pagode e samba</option><option>Funk</option><option>Pop</option><option>MPB</option>
+          <option>Forró e piseiro</option><option>Gospel</option><option>Rap e trap</option><option>Rock</option><option>Eletrônica</option><option>Outro</option>
+        </select>
+      </label>
+      <label>Letra (opcional) <textarea name="letra" maxlength="20000" placeholder="Cole a letra para medir a repetição e o título"></textarea></label>
+      <label class="marcar"><input type="checkbox" name="instrumental" value="true"> É instrumental, sem voz</label>
+      <p class="erro" id="erro" role="alert"></p>
+      <button class="principal" id="analisar">Analisar música</button>
+      <p class="apoio">O áudio não sai deste computador e não é guardado. Só o relatório fica salvo.</p>
+    </form>
+    <section id="historico" hidden><h2>Análises anteriores</h2><ul></ul></section>
+  </section>
+
+  <article id="laudo" hidden>
+    <div class="cabeca">
+      <span class="numero" id="nota"></span>
+      <div><h2 id="titulo" tabindex="-1"></h2><p id="resumo"></p><p class="apoio" id="ressalva"></p></div>
+    </div>
+
+    <section id="leitura" hidden>
+      <h2>Em resumo</h2>
+      <dl class="leitura" id="resumo-itens" style="margin-top:14px"></dl>
+      <div class="ouvir" id="ouvir"></div>
+    </section>
+
+    <section id="filme" aria-label="Linha do tempo da música">
+      <svg id="curva" viewBox="0 0 1000 190" preserveAspectRatio="none" role="img"></svg>
+      <div class="escala" id="escala"></div>
+      <div class="legenda">
+        <span style="--cor:#bfe3f2">Volume</span><span style="--cor:#5aa9c9">Voz</span><span style="--cor:#3f6c83">Refrão</span>
+        <span style="--cor:#fff">Trecho para vídeo</span><span style="--cor:#ff9a63">Ponto de atenção</span>
+      </div>
+      <audio id="tocador" controls hidden></audio>
+    </section>
+
+    <form class="corrigir" id="ajuste">
+      <label>Voz entra em <input type="text" name="voz_em" inputmode="numeric" placeholder="0:12" maxlength="5"></label>
+      <label class="largo">Refrões em <input type="text" name="refroes_em" placeholder="0:45, 1:50, 2:40" maxlength="120"></label>
+      <button class="principal" id="refazer">Corrigir e recalcular</button>
+      <p class="apoio" id="ajuste-apoio">O sistema estima esses tempos e pode errar. Confira ouvindo e corrija, separando os refrões por vírgula.</p>
+      <p class="erro" id="erro-ajuste" role="alert"></p>
+    </form>
+
+    <section><h2>O que corrigir primeiro</h2><ol class="correcoes" id="correcoes"></ol></section>
+    <section id="pronta" hidden><h2 id="pronta-titulo"></h2><dl class="leitura" id="prontidao" style="margin-top:14px"></dl></section>
+    <section><h2>Nota por bloco</h2><div class="blocos" id="blocos"></div></section>
+
+    <section>
+      <h2>Preparo do lançamento</h2>
+      <p class="apoio">Não entra na nota da música. Marque o que já está pronto.</p>
+      <div class="lancamento" id="lancamento"></div>
+      <p id="preparo" aria-live="polite"></p>
+    </section>
+
+    <details><summary>Todas as medidas</summary>
+      <p class="apoio">"Estudo" e "norma" têm fonte publicada. "Convenção" é prática do mercado. "Aproximada" é uma estimativa nossa a partir do som.</p>
+      <div class="rolagem"><table><thead><tr><th>Medida</th><th>Sua música</th><th>Referência</th><th>Base</th><th>Nota</th></tr></thead><tbody id="medidas"></tbody></table></div>
+    </details>
+  </article>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const tempo = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const decimal = n => n.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+const novo = (marca, texto, classe) => { const e = document.createElement(marca); if (texto != null) e.textContent = texto; if (classe) e.className = classe; return e; };
+let arquivo = null, atual = null, enderecoDoSom = null;
+
+const PREPARO = [
+  "A música será enviada às playlists do Spotify pelo menos 7 dias antes",
+  "É uma gravação inédita, não uma regravação (versão ao vivo ou acústica fica fora do Radar de Novidades)",
+  "Há pelo menos 5 vídeos curtos planejados com o melhor trecho",
+  "Os seguidores do artista serão avisados no dia do lançamento",
+  "Capa, créditos e letra estão prontos na distribuidora",
+  "Se a voz ou a música foi feita com IA, isso está informado na distribuidora",
+];
+PREPARO.forEach(texto => { const l = novo("label"), c = novo("input"); c.type = "checkbox"; l.append(c, novo("span", texto)); $("#lancamento").append(l); });
+$("#lancamento").onchange = contarPreparo;
+function contarPreparo() {
+  const n = document.querySelectorAll("#lancamento input:checked").length;
+  $("#preparo").textContent = `${n} de ${PREPARO.length} itens prontos.`;
+}
+
+function escolher(f) {
+  if (!f) return;
+  arquivo = f;
+  $("#alvo-nome").textContent = f.name;
+  $("#alvo-apoio").textContent = "Clique para trocar";
+  $("#ficha").titulo.value = f.name.replace(/\.[^.]+$/, "");
+  $("#erro").textContent = "";
+}
+$("#arquivo").onchange = e => escolher(e.target.files[0]);
+const alvo = $("#alvo");
+for (const tipo of ["dragover", "dragleave", "drop"]) alvo.addEventListener(tipo, e => { e.preventDefault(); alvo.classList.toggle("sobre", tipo === "dragover"); });
+alvo.addEventListener("drop", e => escolher(e.dataTransfer.files[0]));
+
+async function pedir(caminho, opcoes) {
+  let resposta;
+  try { resposta = await fetch(caminho, opcoes); } catch { throw Error("O analisador não respondeu. Confira se ele continua aberto e tente de novo."); }
+  const corpo = await resposta.json().catch(() => ({}));
+  if (!resposta.ok) throw Error(typeof corpo.detail === "string" ? corpo.detail : "Não consegui analisar esta música. Confira o arquivo e tente de novo.");
+  return corpo;
+}
+
+async function analisar(dados, botao, erro) {
+  const rotulo = botao.textContent;
+  botao.disabled = true; botao.textContent = "Analisando…"; erro.textContent = "";
+  try {
+    dados.set("arquivo", arquivo);
+    mostrar(await pedir("/api/analises", { method: "POST", body: dados }));
+  } catch (e) { erro.textContent = e.message; }
+  botao.disabled = false; botao.textContent = rotulo;
+}
+$("#ficha").onsubmit = e => {
+  e.preventDefault();
+  if (!arquivo) { $("#erro").textContent = "Escolha a música primeiro."; return; }
+  analisar(new FormData(e.target), $("#analisar"), $("#erro"));
+};
+$("#ajuste").onsubmit = e => {
+  e.preventDefault();
+  const dados = new FormData(e.target);
+  for (const campo of ["titulo", "genero", "letra", "instrumental"]) dados.set(campo, atual[campo]);
+  // só manda o que a pessoa mudou, para não fixar uma estimativa como se fosse correção
+  if (!atual.voz_informada && dados.get("voz_em") === e.target.voz_em.defaultValue) dados.delete("voz_em");
+  if (!atual.refroes_informados && dados.get("refroes_em") === e.target.refroes_em.defaultValue) dados.delete("refroes_em");
+  analisar(dados, $("#refazer"), $("#erro-ajuste"));
+};
+
+let parar = null;
+function tocar(s, ate = null) { const t = $("#tocador"); if (t.hidden) return; parar = ate; t.currentTime = s; t.play(); }
+
+function desenhar(r) {
+  const svg = $("#curva"), ns = "http://www.w3.org/2000/svg", x = s => s / r.duracao * 1000;
+  svg.replaceChildren();
+  svg.setAttribute("aria-label", `Voz em ${r.entrada_voz == null ? "nenhum ponto" : tempo(r.entrada_voz)}; refrões em ${r.refroes.map(tempo).join(", ") || "nenhum ponto"}; melhor trecho em ${tempo(r.trecho[0])}.`);
+  const peca = (nome, atributos, dica) => {
+    const e = document.createElementNS(ns, nome);
+    for (const k in atributos) e.setAttribute(k, atributos[k]);
+    if (dica) { const t = document.createElementNS(ns, "title"); t.textContent = dica; e.append(t); }
+    svg.append(e); return e;
+  };
+  r.refroes.forEach(s => peca("rect", { x: x(s), y: 0, width: Math.max(x(Math.min(s + 24, r.duracao)) - x(s), 1), height: 160, fill: "#3f6c83" }, `Refrão em ${tempo(s)}`));
+  const alto = v => 150 - Math.max(0, Math.min(1, (v + 26) / 30)) * 130;
+  const pontos = r.curva_volume.map((v, i) => `${x((i + .5) * r.grade).toFixed(1)},${alto(v).toFixed(1)}`).join(" ");
+  peca("polygon", { points: `0,160 ${pontos} 1000,160`, fill: "#bfe3f2", "fill-opacity": .22 });
+  peca("polyline", { points: pontos, fill: "none", stroke: "#bfe3f2", "stroke-width": 1.6, "vector-effect": "non-scaling-stroke" });
+  r.curva_voz.forEach((v, i) => v > .3 && peca("rect", { x: x(i * r.grade), y: 168, width: x(r.grade) + .3, height: 8, fill: "#5aa9c9" }));
+  peca("rect", { x: x(r.trecho[0]), y: 4, width: x(15), height: 6, fill: "#fff" }, `Melhor trecho: ${tempo(r.trecho[0])}`);
+  r.atencao.forEach(a => peca("rect", { x: x(a.em), y: 182, width: x(a.ate - a.em), height: 6, fill: "#ff9a63" }, a.texto));
+  if (r.entrada_voz > 5) peca("rect", { x: 0, y: 182, width: x(r.entrada_voz), height: 6, fill: "#ff9a63" }, "Introdução antes da voz");
+  const agulha = peca("line", { x1: 0, x2: 0, y1: 0, y2: 190, stroke: "#fff", "stroke-width": 1.5, "vector-effect": "non-scaling-stroke" });
+  $("#tocador").ontimeupdate = e => { if (parar && e.target.currentTime >= parar) { parar = null; e.target.pause(); }
+    const p = x(e.target.currentTime); agulha.setAttribute("x1", p); agulha.setAttribute("x2", p); };
+  svg.onclick = e => { const q = svg.getBoundingClientRect(); tocar((e.clientX - q.left) / q.width * r.duracao); };
+  $("#escala").replaceChildren(...[0, .25, .5, .75, 1].map(p => novo("span", tempo(r.duracao * p))));
+}
+
+function mostrar(r, doHistorico) {
+  atual = r;
+  if (doHistorico) arquivo = null;
+  if (enderecoDoSom) URL.revokeObjectURL(enderecoDoSom);
+  enderecoDoSom = arquivo ? URL.createObjectURL(arquivo) : null;
+  const som = $("#tocador");
+  som.hidden = !arquivo;
+  if (arquivo) som.src = enderecoDoSom; else som.removeAttribute("src");
+
+  $("#nota").replaceChildren(String(r.nota), novo("small", "/100"));
+  $("#titulo").textContent = r.titulo;
+  $("#resumo").textContent = [r.genero, tempo(r.duracao), `${r.bpm} BPM`, r.tom].filter(Boolean).join(", ");
+  $("#ressalva").textContent = `A nota mede se a música tem características comuns em hits. Não é chance de virar hit. Ainda falta comparar com o gênero, então ela usa ${r.peso_avaliado} dos 100 pontos.`;
+  desenhar(r);
+
+  const definir = (lista, pares) => lista.replaceChildren(...pares.flatMap(([nome, texto, classe]) => [novo("dt", nome), novo("dd", texto, classe)]));
+  $("#leitura").hidden = $("#pronta").hidden = !r.resumo;  // relatórios da versão 1 não têm estes campos
+  if (r.resumo) {
+    definir($("#resumo-itens"), [
+      ["Mais forte", r.resumo.forte ?? "Nenhuma medida musical chegou perto da referência."],
+      ["Maior risco", r.resumo.risco ?? "Nada importante nas medidas atuais."],
+      ...(r.resumo.fazer ? [["Faça primeiro", `${r.resumo.fazer} Resolver só isso levaria a nota a cerca de ${r.resumo.nota_possivel}.`]] : []),
+      ...(r.gancho ? [["Frase que gruda", `“${r.gancho.frase}”, a linha mais repetida da letra (${r.gancho.vezes} vezes).`]] : []),
+      ["Melhores 30 segundos", `De ${tempo(r.melhores_30[0])} a ${tempo(r.melhores_30[1])}.`],
+    ]);
+    $("#ouvir").hidden = !arquivo;
+    $("#ouvir").replaceChildren(...[["Ouvir os 30 primeiros segundos", 0], ["Ouvir os melhores 30 segundos", r.melhores_30[0]]].map(([texto, s]) => {
+      const b = novo("button", texto, "discreto"); b.type = "button"; b.onclick = () => tocar(s, s + 30); return b;
+    }));
+    $("#pronta-titulo").textContent = `Gravação pronta para lançar: ${r.prontidao.filter(p => p.ok).length} de ${r.prontidao.length}`;
+    definir($("#prontidao"), r.prontidao.map(p => [`${p.nome}: ${p.ok ? "pronto" : "falta"}`, p.texto, p.ok ? "" : "falta"]));
+  }
+
+  const ajuste = $("#ajuste");
+  ajuste.voz_em.defaultValue = ajuste.voz_em.value = r.entrada_voz == null ? "" : tempo(r.entrada_voz);
+  ajuste.refroes_em.defaultValue = ajuste.refroes_em.value = r.refroes.map(tempo).join(", ");
+  ajuste.voz_em.closest("label").hidden = r.instrumental;
+  $("#refazer").hidden = !arquivo;
+  $("#ajuste-apoio").textContent = arquivo ? "O sistema estima esses tempos e pode errar. Confira ouvindo e corrija, separando os refrões por vírgula."
+    : "Este relatório veio do histórico. Para corrigir os tempos, envie a música de novo.";
+  $("#erro-ajuste").textContent = "";
+
+  const itens = r.correcoes.map(c => {
+    const li = novo("li"), corpo = novo("div");
+    corpo.append(novo("h3", c.nome), novo("p", c.dica));
+    li.append(novo("span", `+${decimal(c.ganho)}`, "ganho"), corpo);
+    if (c.em != null && arquivo) { const b = novo("button", `Ouvir em ${tempo(c.em)}`, "discreto"); b.type = "button"; b.onclick = () => tocar(c.em); li.append(b); }
+    return li;
+  });
+  r.atencao.forEach(a => {
+    const li = novo("li"), corpo = novo("div");
+    corpo.append(novo("h3", `Trecho sem voz em ${tempo(a.em)}`), novo("p", a.texto));
+    li.append(novo("span", "Atenção", "apoio"), corpo);
+    if (arquivo) { const b = novo("button", `Ouvir em ${tempo(a.em)}`, "discreto"); b.type = "button"; b.onclick = () => tocar(a.em); li.append(b); }
+    itens.push(li);
+  });
+  $("#correcoes").replaceChildren(...(itens.length ? itens : [novo("li", "Nenhuma correção importante nas medidas atuais.")]));
+
+  $("#blocos").replaceChildren(...r.blocos.map(b => {
+    const d = novo("div", null, "bloco"), barra = novo("div", null, "barra"), i = novo("i", null, b.nota < 50 ? "baixo" : "");
+    i.style.width = `${b.nota ?? 0}%`; barra.append(i);
+    d.append(novo("span", `${b.nome} (peso ${b.peso})`), barra, novo("b", b.nota ?? "sem base"));
+    if (b.nota == null) d.append(novo("p", "Entra na próxima fase, quando houver uma base de hits brasileiros do gênero.", "apoio"));
+    return d;
+  }));
+  $("#medidas").replaceChildren(...r.medidas.map(m => {
+    const tr = novo("tr");
+    tr.append(...[m.nome, m.mostra, m.ideal, m.evidencia, Math.round(m.valor * 100)].map(v => novo("td", v)));
+    return tr;
+  }));
+  document.querySelectorAll("#lancamento input").forEach(c => c.checked = false);
+  contarPreparo();
+  $("#envio").hidden = true; $("#laudo").hidden = false; $("#nova").hidden = false;
+  scrollTo(0, 0); $("#titulo").focus({ preventScroll: true });
+}
+
+$("#nova").onclick = () => { $("#tocador").pause(); $("#laudo").hidden = true; $("#nova").hidden = true; $("#envio").hidden = false; historico(); };
+
+async function historico() {
+  const lista = await pedir("/api/analises").catch(() => []);
+  $("#historico").hidden = !lista.length;
+  $("#historico ul").replaceChildren(...lista.map(a => {
+    const li = novo("li"), b = novo("button");
+    b.append(novo("span", a.nota, "numero"), novo("span", a.genero ? `${a.titulo} (${a.genero})` : a.titulo),
+      novo("span", new Date(a.quando).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }), "apoio"));
+    b.onclick = async () => { try { mostrar(await pedir(`/api/analises/${a.id}`), true); } catch (e) { $("#erro").textContent = e.message; } };
+    li.append(b); return li;
+  }));
+}
+historico();
+</script>
+</body>
+</html>

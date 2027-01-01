@@ -1,6 +1,0 @@
-[workspace]
-members = ["src/crates/acemusic"]
-# Tauri copies its CLI sidecar into its target directory. Keep desktop build
-# products separate so that copy cannot overwrite a newly built standalone CLI.
-exclude = ["src/desktop/src-tauri"]
-resolver = "2"
