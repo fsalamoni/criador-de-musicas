@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -95,12 +96,11 @@ def ler_letra(texto):
 # ---------- lado do Raio-X ----------
 
 
-def ouvir(som, com_letra, avisar):
-    """Devolve {"partes": texto, "letra": texto, "aviso": texto ou None}."""
-    ordem = {"modelo": comando(som, com_letra), "som": str(som), "ace": comandos_do_ace(), "limite_s": LIMITE_S,
-             "log": str(PASTA / "raio-x.log")}
+def chamar(modelo, entrada, log, avisar):
+    """Roda o comando `modelo` pelo vigia. Devolve (o que ele respondeu, erro ou None); `entrada` é apagada no fim."""
+    ordem = {"modelo": modelo, "entrada": str(entrada), "ace": comandos_do_ace(), "limite_s": LIMITE_S, "log": str(log)}
     opcoes = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
-    resposta, erro = {"partes": "", "letra": "", "aviso": None}, None
+    resposta, erro = {"aviso": None}, None
     with subprocess.Popen([sys.executable, __file__, json.dumps(ordem)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, **opcoes) as vigia:
         for linha in vigia.stdout:
             recado = json.loads(linha)
@@ -110,6 +110,13 @@ def ouvir(som, com_letra, avisar):
                 erro = erro or recado["erro"]
             else:
                 resposta |= recado
+    return resposta, erro
+
+
+def ouvir(som, com_letra, avisar):
+    """Devolve {"partes": texto, "letra": texto, "aviso": texto ou None}."""
+    resposta, erro = chamar(comando(som, com_letra), som, PASTA / "raio-x.log", avisar)
+    resposta = {"partes": "", "letra": ""} | resposta
     if not resposta["partes"]:
         raise ErroDaIA(" ".join(filter(None, [erro or "A IA parou sem responder.", resposta["aviso"]])))
     if erro and com_letra:
@@ -159,14 +166,14 @@ def encerrar(processo):
         if WINDOWS:  # o python do .venv abre outro: derruba os dois
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(processo.pid)], capture_output=True)
         else:
-            processo.kill()
+            os.killpg(processo.pid, signal.SIGKILL)
     processo.wait()
 
 
 def rodar_modelo(ordem, soltou):
     dizer(passo="Carregando a IA")
     with open(ordem["log"], "wb") as log:
-        modelo = subprocess.Popen(ordem["modelo"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log)
+        modelo = subprocess.Popen(ordem["modelo"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, start_new_session=True)
 
         def repassar():
             for linha in modelo.stdout:
@@ -215,7 +222,7 @@ def vigiar(ordem):
     except (OSError, subprocess.SubprocessError) as erro:
         dizer(erro=f"Não consegui abrir a IA: {erro}")
     finally:
-        Path(ordem["som"]).unlink(missing_ok=True)  # se o Raio-X fechou, ninguém mais apaga
+        Path(ordem["entrada"]).unlink(missing_ok=True)  # se o Raio-X fechou, ninguém mais apaga
         if estado == "parado":
             dizer(passo="Religando o ACE Music")
             if not religar_ace(ace):

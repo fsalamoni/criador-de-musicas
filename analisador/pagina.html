@@ -72,6 +72,11 @@ audio { width: 100%; margin-top: 14px; height: 40px }
 .corrigir label { width: 130px } .corrigir .largo { width: 260px }
 .prompt { display: grid; gap: 14px; margin: 14px 0; max-width: 78ch }
 .prompt button { justify-self: start }
+#lista-versos { list-style: none; margin: 14px 0; padding: 0; max-width: 78ch }
+#lista-versos label { display: grid; grid-template-columns: 18px 1fr; gap: 2px 12px; padding: 12px 0; border-top: 1px solid var(--linha); font-weight: 400; font-size: 16px; cursor: pointer }
+#lista-versos label > * { grid-column: 2; overflow-wrap: anywhere }
+#lista-versos input { grid-column: 1; grid-row: 1; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--acao) }
+#lista-versos strong { grid-row: 1 }
 .blocos { display: grid; gap: 14px; margin-top: 14px }
 .bloco { display: grid; grid-template-columns: 260px 1fr 90px; gap: 4px 16px; align-items: center }
 .bloco .barra { height: 12px; background: #d3dfe5 } .bloco .barra i { display: block; height: 100%; background: var(--acao) }
@@ -97,7 +102,7 @@ summary { cursor: pointer; font: 600 20px/1.3 var(--titulo) }
   .cabeca .numero { font-size: 72px }
   .leitura { grid-template-columns: 1fr; gap: 0 } .leitura dd { margin-bottom: 12px }
 }
-@media print { #filme audio, .corrigir, header button, .correcoes button, #ace { display: none } body { background: #fff } #filme { print-color-adjust: exact } }
+@media print { #filme audio, .corrigir, header button, .correcoes button, #versos > button, #ace { display: none } body { background: #fff } #filme { print-color-adjust: exact } }
 </style>
 </head>
 <body>
@@ -168,6 +173,13 @@ summary { cursor: pointer; font: 600 20px/1.3 var(--titulo) }
 
     <section><h2>O que corrigir primeiro</h2><ol class="correcoes" id="correcoes"></ol></section>
     <section id="sugestoes-letra" hidden><h2>Sugestões para a letra</h2><dl class="leitura" style="margin-top:14px"></dl></section>
+    <section id="versos" hidden>
+      <h2>Versos novos, pela IA</h2>
+      <p class="apoio" id="versos-apoio" aria-live="polite"></p>
+      <ul id="lista-versos"></ul>
+      <button class="discreto" type="button" id="pedir-versos"></button>
+      <p class="erro" id="erro-versos" role="alert"></p>
+    </section>
     <section id="ace" hidden>
       <h2>Prompt para o ACE Music Pro online</h2>
       <p class="apoio">O Raio-X não cria música. Se quiser testar as sugestões, abra o <a href="https://acemusic.ai/create/" target="_blank" rel="noopener">acemusic.ai</a>, escolha Create e Custom, e cole cada campo. Confira antes: dá para editar aqui.</p>
@@ -247,21 +259,67 @@ async function analisar(dados, botao, erro) {
   botao.disabled = false; botao.textContent = rotulo;
 }
 const AVISO_IA = "A IA instalada neste computador marca as partes e os refrões e, se faltar, escreve a letra. Leva uns minutos, usa a placa de vídeo e, se o ACE Music estiver aberto neste computador, o pausa enquanto ouve.";
-let temIA = false;
-pedir("/api/ia").then(s => { temIA = s.instalada; if (atual) $("#ia").hidden = !temIA || !arquivo; }).catch(() => {});
+const AVISO_VERSOS = "Marque só os que você gostar: a troca entra na letra do prompt abaixo. A IA erra e às vezes muda o sentido. A sua letra e a nota não mudam.";
+let temIA = false, temVersos = false;
+pedir("/api/ia").then(s => { temIA = s.instalada; temVersos = s.versos; if (atual) { $("#ia").hidden = !temIA || !arquivo; mostrarVersos(); } }).catch(() => {});
+async function esperarIA(s, apoio) {
+  while (s.estado === "ouvindo") {
+    apoio.textContent = `${s.passo}… Pode levar alguns minutos.`;
+    await new Promise(r => setTimeout(r, 2000));
+    s = await pedir("/api/ia");
+  }
+  if (s.estado !== "pronto") throw Error(s.erro);
+  return s;
+}
+const limpo = v => v.normalize("NFD").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+function trocarNoPrompt(de, para) {
+  const campo = $("#ace textarea[name=Lyrics]");
+  if (!campo) return;
+  campo.value = campo.value.split("\n").map(l => limpo(l) === limpo(de) ? para : l).join("\n");
+  campo.oninput();
+}
+function mostrarVersos() {
+  const versos = atual.versos ?? [];
+  $("#versos").hidden = !atual.sugestoes || !atual.letra.trim() || atual.instrumental || !(temVersos || versos.length);
+  $("#pedir-versos").hidden = !temVersos;
+  $("#pedir-versos").textContent = versos.length ? "Pedir outros versos (os marcados ficam)" : "Pedir versos à IA";
+  $("#versos-apoio").textContent = versos.length ? AVISO_VERSOS : "A IA de letras deste computador aponta de 3 a 5 versos e propõe outra versão. Você escolhe um por um. Leva cerca de um minuto e usa a placa de vídeo.";
+  $("#lista-versos").replaceChildren(...versos.map(v => {
+    const li = novo("li"), l = novo("label"), c = novo("input"), dono = atual;
+    c.type = "checkbox"; c.checked = v.aceito;
+    c.onchange = async () => {
+      const aceito = c.checked;
+      c.disabled = true; $("#erro-versos").textContent = "";
+      try {
+        await pedir(`/api/analises/${dono.id}/versos`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ novo: v.novo, aceito }) });
+        v.aceito = aceito;
+        if (atual === dono) aceito ? trocarNoPrompt(v.verso, v.novo) : trocarNoPrompt(v.novo, v.verso);
+      } catch (e) { c.checked = !aceito; $("#erro-versos").textContent = e.message; }
+      c.disabled = false; c.focus();
+    };
+    l.append(c, novo("strong", v.novo), novo("span", `No lugar de “${v.verso}”`), novo("span", v.motivo, "apoio"));
+    li.append(l); return li;
+  }));
+}
+$("#pedir-versos").onclick = async () => {
+  const dono = atual, travados = [$("#pedir-versos"), $("#ouvir-ia"), $("#refazer"), ...document.querySelectorAll("#lista-versos input")];
+  travados.forEach(b => b.disabled = true); $("#erro-versos").textContent = "";
+  let aviso = "";
+  try {
+    const s = await esperarIA(await pedir(`/api/analises/${dono.id}/versos`, { method: "POST" }), $("#versos-apoio"));
+    aviso = s.aviso ?? "";
+    dono.versos = (await pedir(`/api/analises/${dono.id}`)).versos;
+  } catch (e) { aviso = e.message; }
+  travados.forEach(b => b.disabled = false);
+  if (atual === dono) { mostrarVersos(); $("#erro-versos").textContent = aviso; }  // se a pessoa saiu, fica no histórico
+};
 $("#ouvir-ia").onclick = async () => {
-  const pedido = atual, botoes = [$("#ouvir-ia"), $("#refazer")], dados = dadosDoAjuste();
-  dados.delete("ia_de"); dados.set("com_ia", "true"); dados.set("arquivo", arquivo);
+  const pedido = atual, botoes = [$("#ouvir-ia"), $("#refazer"), $("#pedir-versos")], dados = dadosDoAjuste();
+  dados.set("com_ia", "true"); dados.set("arquivo", arquivo);
   botoes.forEach(b => b.disabled = true); $("#erro-ia").textContent = "";
   $("#ia-apoio").textContent = "Medindo a música…";
   try {
-    let s = await pedir("/api/analises", { method: "POST", body: dados });
-    while (s.estado === "ouvindo") {
-      $("#ia-apoio").textContent = `${s.passo}… Pode levar alguns minutos.`;
-      await new Promise(r => setTimeout(r, 2000));
-      s = await pedir("/api/ia");
-    }
-    if (s.estado !== "pronto") throw Error(s.erro);
+    const s = await esperarIA(await pedir("/api/analises", { method: "POST", body: dados }), $("#ia-apoio"));
     if (atual === pedido) { mostrar(await pedir(`/api/analises/${s.id}`)); $("#erro-ia").textContent = s.aviso ?? ""; }  // se a pessoa saiu, fica no histórico
   } catch (e) { $("#erro-ia").textContent = e.message; }
   $("#ia-apoio").textContent = AVISO_IA;
@@ -276,7 +334,7 @@ function dadosDoAjuste() {
   const ajuste = $("#ajuste"), dados = new FormData(ajuste);
   for (const campo of ["titulo", "genero", "letra", "instrumental"]) dados.set(campo, atual[campo]);
   if (atual.letra_do_arquivo || atual.letra_da_ia) dados.delete("letra");  // o servidor pega de novo e continua dizendo de onde veio
-  if (atual.ia) dados.set("ia_de", atual.id);
+  if (atual.ia || atual.versos?.length) dados.set("ia_de", atual.id);
   // só manda o que a pessoa mudou, para não fixar uma estimativa como se fosse correção
   if (!atual.voz_informada && dados.get("voz_em") === ajuste.voz_em.defaultValue) dados.delete("voz_em");
   if (!atual.refroes_informados && dados.get("refroes_em") === ajuste.refroes_em.defaultValue) dados.delete("refroes_em");
@@ -368,7 +426,7 @@ function mostrar(r, doHistorico) {
     definir($("#sugestoes-letra dl"), letra.map(d => [d.onde, d.texto + (d.aplicada ? " Já está no prompt abaixo." : "")]));
     $("#ace .prompt").replaceChildren(...[["Title", ace.titulo, 80, 1], ["Style", ace.estilo, 1000, 4], ["Lyrics", ace.letra, 5000, 14]].filter(c => c[1]).flatMap(([nome, texto, limite, linhas]) => {
       const l = novo("label", nome), campo = novo("textarea"), b = novo("button", `Copiar ${nome}`, "discreto"), conta = novo("span", null, "apoio");
-      campo.rows = linhas; campo.value = texto; campo.style.minHeight = 0; b.type = "button";
+      campo.name = nome; campo.rows = linhas; campo.value = texto; campo.style.minHeight = 0; b.type = "button";
       (campo.oninput = () => { conta.textContent = `${campo.value.length} de ${limite} caracteres`; conta.classList.toggle("erro", campo.value.length > limite); })();
       b.onclick = async () => {
         try { await navigator.clipboard.writeText(campo.value); b.textContent = "Copiado"; } catch { campo.select(); b.textContent = "Selecionado: use Ctrl+C"; }
@@ -379,6 +437,10 @@ function mostrar(r, doHistorico) {
     $("#ace-apoio").textContent = [...ace.avisos, `Em Style, acrescente o que o Raio-X não mede: os instrumentos principais e o tipo de voz. Em Advanced, use a duração de ${ace.duracao}.`,
       "Para tentar manter a sua melodia, envie também a sua gravação como referência. O ACE Music faz isso no modelo v1.1 Preview e não garante a melodia exata."].join(" ");
   }
+
+  $("#erro-versos").textContent = "";
+  mostrarVersos();
+  (r.versos ?? []).filter(v => v.aceito).forEach(v => trocarNoPrompt(v.verso, v.novo));
 
   const itens = r.correcoes.map(c => {
     const li = novo("li"), corpo = novo("div");

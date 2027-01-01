@@ -1,6 +1,7 @@
 """Sugestões para a letra e o prompt para copiar no ACE Music Pro online. Não gera música.
 
-Tudo sai das medidas e da própria letra, por regra: nenhum verso novo é inventado.
+Tudo sai das medidas e da própria letra, por regra. Versos novos só vêm da IA de letras (`versos.py`),
+e aqui eles são apenas conferidos.
 """
 
 import re
@@ -30,7 +31,7 @@ ETIQUETAS = [  # a ordem importa: "pré-refrão" também contém "refrão"
     ("Pre-Chorus", r"pr[eé][ -]?(chorus|refr)"), ("Post-Chorus", r"p[oó]s[t]?[ -]?(chorus|refr)"),
     ("Final Chorus", r"(final chorus|refr\w+ final|[uú]ltimo refr)"), ("Chorus", r"(chorus|refr|coro)"),
     ("Intro", r"intro"), ("Verse", r"(vers|estrofe)"), ("Bridge", r"(bridge|ponte)"),
-    ("Instrumental Break", r"(inst|solo|interl)"), ("Outro", r"(outro|final|fim)"),
+    ("Instrumental Break", r"(inst\w*[ -]+(solo|break)|inst|solo|interl)"), ("Outro", r"(outro|final|fim)"),
 ]
 
 
@@ -101,6 +102,22 @@ def eh_refrao(nome):
     return re.match(r"(Final )?Chorus", nome) is not None
 
 
+def conferir_versos(da_ia, letra, manter=()):
+    """Junta aos versos de `manter` os da IA que dá para trocar: o antigo existe na letra e o novo é novidade."""
+    linhas = {simplificar(x): x for _, bloco in reversed(dividir(letra)) for x in reversed(bloco)}
+    prontos = [v for v in manter if simplificar(v["verso"]) in linhas]
+    trocados = {simplificar(v["verso"]) for v in prontos}
+    usados = {simplificar(v["novo"]) for v in prontos} | set(linhas)
+    for item in da_ia:
+        antigo, novo = simplificar(item["verso"]), " ".join(item["novo"].split())
+        if antigo not in linhas or antigo in trocados or not simplificar(novo) or simplificar(novo) in usados or len(novo) > 200 or "[" in novo:
+            continue
+        trocados.add(antigo)
+        usados.add(simplificar(novo))
+        prontos.append({"verso": linhas[antigo], "novo": novo, "motivo": " ".join(item["motivo"].split())[:300], "aceito": False})
+    return prontos
+
+
 def sugerir(relatorio):
     """{"letra": [{"onde", "texto"}], "ace": {"titulo", "estilo", "letra", "duracao", "avisos"}}."""
     fracas = {x["nome"] for x in relatorio["medidas"] if x["valor"] < 0.8}
@@ -117,6 +134,8 @@ def sugerir(relatorio):
         gancho = gancho if gancho in refrao else refrao[0]
         if fracas & {"Entrada da voz", "Primeiro refrão"} and not eh_refrao(cantadas[0][0]) and simplificar(cantadas[0][1][0]) != simplificar(gancho):
             dicas.append({"onde": "Começo", "texto": f"Abra com “{gancho}”, do refrão, para a voz entrar já com a parte que gruda.", "aplicada": True})
+            if montada[0][0].startswith("Intro") and not montada[0][1]:  # o gancho toma o lugar da introdução sem voz
+                montada.pop(0)
             montada.insert(0, ("Intro", [gancho]))
         if len(refroes) < 3:
             dicas.append({"onde": "Final", "texto": f"O refrão aparece {len(refroes)} {'vez' if len(refroes) == 1 else 'vezes'} na letra. Repita-o no fim.", "aplicada": True})

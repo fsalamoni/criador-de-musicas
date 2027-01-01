@@ -11,7 +11,7 @@ import pytest
 import soundfile
 from fastapi.testclient import TestClient
 
-from analisador import ia, motor, servidor, sugestoes
+from analisador import ia, motor, servidor, sugestoes, versos
 
 SR = 22050
 
@@ -239,6 +239,8 @@ def test_prompt_respeita_etiquetas_limites_e_instrumental():
     s = sugestoes.sugerir(relatorio_de(com_etiqueta))
     assert s["ace"]["letra"].startswith("[Pre-Chorus]\nSobe\n\n[Chorus 1 - banda toda]\nOutra coisa\n\n[Instrumental Break]\n\n[Verse 2]\nFim")
     assert "não está no refrão" in s["letra"][-1]["texto"]
+    com_intro = sugestoes.sugerir(relatorio_de("[Intro - sem voz]\n[Verso 1]\nAnda\n[Refrão]\nGirassol\n[Instrumental Solo - guitarra]", ["Entrada da voz"]))
+    assert com_intro["ace"]["letra"].startswith("[Intro]\nGirassol\n\n[Verse 1]\nAnda") and "[Instrumental Break - guitarra]" in com_intro["ace"]["letra"]
     enorme = sugestoes.sugerir(relatorio_de("\n".join(f"verso numero {i}" for i in range(500))))
     assert "5000" in enorme["ace"]["avisos"][0]
     vazio = sugestoes.sugerir(relatorio_de("", tom_estimado=True))
@@ -357,7 +359,7 @@ def test_raio_x_fechado_no_meio_religa_o_ace(tmp_path, ia_falsa):
     preparar("open(sys.argv[1] + '.pid', 'w').write(str(os.getpid()))\ntime.sleep(60)")
     som, pid = tmp_path / "som.wav", tmp_path / "som.wav.pid"
     som.write_bytes(b"x")
-    ordem = {"modelo": ia.comando(som, False), "som": str(som), "ace": ia.comandos_do_ace(), "limite_s": 60, "log": str(tmp_path / "log")}
+    ordem = {"modelo": ia.comando(som, False), "entrada": str(som), "ace": ia.comandos_do_ace(), "limite_s": 60, "log": str(tmp_path / "log")}
     vigia = subprocess.Popen([sys.executable, ia.__file__, json.dumps(ordem)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     while not (pid.exists() and pid.read_text()):
         assert vigia.poll() is None
@@ -386,3 +388,68 @@ def test_ia_recusa_outro_site_e_quem_nao_tem(cliente, musica, monkeypatch):
     assert cliente.get("/api/ia").json()["instalada"] is False
     assert enviar().status_code == 422 and "instalada" in enviar().json()["detail"]
     assert enviar(**{"sec-fetch-site": "cross-site"}).status_code == 403
+
+
+LLAMA_FALSO = """#!{python}
+import json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+RESPOSTA = {resposta!r}
+
+class Pedido(BaseHTTPRequestHandler):
+    def responder(self, dados):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps(dados).encode())
+
+    def do_GET(self):
+        self.responder({{}})
+
+    def do_POST(self):
+        corpo = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        assert "Meu girassol" in corpo["messages"][0]["content"]
+        self.responder({{"choices": [{{"message": {{"content": RESPOSTA}}}}]}})
+
+HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--port") + 1])), Pedido).serve_forever()
+"""
+
+
+@pytest.mark.skipif(os.name == "nt", reason="o llama-server de mentira é um script com shebang")
+def test_versos_da_ia_sao_conferidos_e_escolhidos_um_a_um(cliente, musica, ia_falsa, tmp_path, monkeypatch):
+    ia_falsa[0]("")
+    pasta = tmp_path / "letras"
+    pasta.mkdir()
+    monkeypatch.setattr(versos, "PASTA", pasta)
+    with musica.open("rb") as f:
+        r = cliente.post("/api/analises", files={"arquivo": ("Teste.wav", f)}, data={"letra": LETRA_LIVRE}).json()
+    rota = f"/api/analises/{r['id']}/versos"
+    assert r["versos"] == [] and cliente.post(rota).status_code == 422 and not cliente.get("/api/ia").json()["versos"]
+
+    def pedir(*itens):
+        programa = pasta / "llama-server"
+        programa.write_text(LLAMA_FALSO.format(python=sys.executable, resposta=json.dumps([dict(zip(("verso", "novo", "motivo"), i)) for i in itens])))
+        programa.chmod(0o755)
+        (pasta / "modelo.gguf").touch()
+        assert cliente.post(rota).status_code == 202
+        for _ in range(200):
+            s = cliente.get("/api/ia").json()
+            if s["estado"] != "ouvindo":
+                return s, cliente.get(f"/api/analises/{r['id']}").json()["versos"]
+            time.sleep(0.1)
+        raise AssertionError("a IA não terminou")
+
+    s, lista = pedir(("meu girassol!", "Meu sol de abril", "x"), ("não existe", "Outro", "x"), ("A casa dorme", "Volta pra mim", "já existe"), ("A rua canta", "A rua chama", "x"))
+    assert s["estado"] == "pronto" and s["aviso"] is None, s
+    assert [(v["verso"], v["novo"], v["aceito"]) for v in lista] == [("Meu girassol", "Meu sol de abril", False), ("A rua canta", "A rua chama", False)]
+    assert cliente.put(rota, json={"novo": "Meu sol de abril", "aceito": True}).json()["aceito"]
+    assert cliente.put(rota, json={"novo": "sumiu", "aceito": True}).status_code == 404
+    s, lista = pedir(("Meu girassol", "Minha flor", "já trocado"), ("A casa dorme", "A casa cala", "x"))
+    assert [(v["novo"], v["aceito"]) for v in lista] == [("Meu sol de abril", True), ("A casa cala", False)]
+    with musica.open("rb") as f:
+        outro = cliente.post("/api/analises", files={"arquivo": ("Teste.wav", f)}, data={"letra": LETRA_LIVRE, "ia_de": r["id"]}).json()
+    assert outro["versos"] == lista
+    assert "aviso" in pedir()[0] and pedir()[0]["aviso"].startswith("A IA não trouxe")
+    (pasta / "llama-server").write_text("#!/bin/sh\nexit 3\n")
+    cliente.post(rota)
+    while (s := cliente.get("/api/ia").json())["estado"] == "ouvindo":
+        time.sleep(0.1)
+    assert s["estado"] == "erro" and "raio-x.log" in s["erro"]
