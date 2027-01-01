@@ -30,7 +30,7 @@ ETIQUETAS = [  # a ordem importa: "pré-refrão" também contém "refrão"
     ("Pre-Chorus", r"pr[eé][ -]?(chorus|refr)"), ("Post-Chorus", r"p[oó]s[t]?[ -]?(chorus|refr)"),
     ("Final Chorus", r"(final chorus|refr\w+ final|[uú]ltimo refr)"), ("Chorus", r"(chorus|refr|coro)"),
     ("Intro", r"intro"), ("Verse", r"(vers|estrofe)"), ("Bridge", r"(bridge|ponte)"),
-    ("Instrumental Break", r"(inst|solo|interl)"), ("Outro", r"(outro|final|fim)"),
+    ("Instrumental Break", r"(inst\w*[ -]+(solo|break)|inst|solo|interl)"), ("Outro", r"(outro|final|fim)"),
 ]
 
 
@@ -117,6 +117,8 @@ def sugerir(relatorio):
         gancho = gancho if gancho in refrao else refrao[0]
         if fracas & {"Entrada da voz", "Primeiro refrão"} and not eh_refrao(cantadas[0][0]) and simplificar(cantadas[0][1][0]) != simplificar(gancho):
             dicas.append({"onde": "Começo", "texto": f"Abra com “{gancho}”, do refrão, para a voz entrar já com a parte que gruda.", "aplicada": True})
+            if montada[0][0].startswith("Intro") and not montada[0][1]:  # o gancho toma o lugar da introdução sem voz
+                montada.pop(0)
             montada.insert(0, ("Intro", [gancho]))
         if len(refroes) < 3:
             dicas.append({"onde": "Final", "texto": f"O refrão aparece {len(refroes)} {'vez' if len(refroes) == 1 else 'vezes'} na letra. Repita-o no fim.", "aplicada": True})

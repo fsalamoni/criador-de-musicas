@@ -239,6 +239,8 @@ def test_prompt_respeita_etiquetas_limites_e_instrumental():
     s = sugestoes.sugerir(relatorio_de(com_etiqueta))
     assert s["ace"]["letra"].startswith("[Pre-Chorus]\nSobe\n\n[Chorus 1 - banda toda]\nOutra coisa\n\n[Instrumental Break]\n\n[Verse 2]\nFim")
     assert "não está no refrão" in s["letra"][-1]["texto"]
+    com_intro = sugestoes.sugerir(relatorio_de("[Intro - sem voz]\n[Verso 1]\nAnda\n[Refrão]\nGirassol\n[Instrumental Solo - guitarra]", ["Entrada da voz"]))
+    assert com_intro["ace"]["letra"].startswith("[Intro]\nGirassol\n\n[Verse 1]\nAnda") and "[Instrumental Break - guitarra]" in com_intro["ace"]["letra"]
     enorme = sugestoes.sugerir(relatorio_de("\n".join(f"verso numero {i}" for i in range(500))))
     assert "5000" in enorme["ace"]["avisos"][0]
     vazio = sugestoes.sugerir(relatorio_de("", tom_estimado=True))
