@@ -256,7 +256,10 @@ ACE_FALSO = """
 import json, pathlib, sys
 arquivo = pathlib.Path(__file__).with_suffix(".txt")
 estado = arquivo.read_text().split()
-if sys.argv[1] == "estado":
+demora = arquivo.with_suffix(".demora")
+if sys.argv[1] == "estado" and len(estado) > 2 and not demora.exists():
+    demora.touch()  # acabou de ligar: a primeira consulta falha
+elif sys.argv[1] == "estado":
     print(json.dumps({"running": estado[-1] != "desligado", "busy": estado[-1] == "gerando", "generating": []}))
 else:
     arquivo.write_text(" ".join([*estado, sys.argv[1]]))
@@ -276,8 +279,8 @@ def ia_falsa(tmp_path, monkeypatch):
 
     monkeypatch.setattr(ia, "PASTA", tmp_path)
     monkeypatch.setattr(ia, "instalada", lambda: True)
-    monkeypatch.setattr(ia, "comando", lambda som, cortes: [sys.executable, "-X", "utf8", str(modelo), str(som), json.dumps(cortes)])
-    monkeypatch.setattr(ia, "comandos_do_ace", lambda: {"estado": chamar("estado"), "pausar": chamar("desligado"), "religar": [["nao-existe"], chamar("ligado")]})
+    monkeypatch.setattr(ia, "comando", lambda som, com_letra: [sys.executable, "-X", "utf8", str(modelo), str(som), json.dumps(com_letra)])
+    monkeypatch.setattr(ia, "comandos_do_ace", lambda: {"estado": chamar("estado"), "pausar": chamar("desligado"), "religar": [["nao-existe"], chamar("ligado"), chamar("ligado")]})
     return preparar, diario
 
 
@@ -294,7 +297,7 @@ def pedir_ia(cliente, musica, **dados):
     raise AssertionError("a IA não terminou")
 
 
-RESPONDER = f"print('aviso solto')\ndizer(partes={PARTES!r})\nassert os.path.getsize(sys.argv[1]) > 1000\n[dizer(letra={LETRA!r}) for _ in json.loads(sys.argv[2])[1:]]\n"
+RESPONDER = f"print('aviso solto')\ndizer(partes={PARTES!r})\nassert os.path.getsize(sys.argv[1]) > 1000\nif json.loads(sys.argv[2]): dizer(letra={LETRA!r})\n"
 
 
 def test_ia_vira_sugestao_e_a_mao_vale_mais(cliente, musica, ia_falsa):
@@ -320,7 +323,7 @@ def test_ia_vira_sugestao_e_a_mao_vale_mais(cliente, musica, ia_falsa):
 
 
 def test_ia_nao_escreve_letra_que_ja_existe(cliente, musica, ia_falsa):
-    ia_falsa[0](RESPONDER + "assert sys.argv[2] == '[]'")
+    ia_falsa[0](RESPONDER + "assert sys.argv[2] == 'false'")
     s = pedir_ia(cliente, musica, letra="Minha\nPrópria\nLetra\nAqui", refroes_em="0:40, 1:30")
     r = cliente.get(f"/api/analises/{s['id']}").json()
     assert s["aviso"] is None and r["refroes"] == [40, 90] and not r["letra_da_ia"]
@@ -343,7 +346,7 @@ def test_ia_que_falha_nao_muda_nada(cliente, musica, ia_falsa, codigo, estado, d
 
 
 def test_ia_que_para_no_meio_da_letra(cliente, musica, ia_falsa):
-    ia_falsa[0](f"dizer(partes={PARTES!r})\ndizer(letra={LETRA!r})\nsys.exit(1)")
+    ia_falsa[0](f"dizer(partes={PARTES!r})\nsys.exit(1)")
     s = pedir_ia(cliente, musica)
     r = cliente.get(f"/api/analises/{s['id']}").json()
     assert "não terminou a letra" in s["aviso"] and r["refroes_da_ia"] and r["letra"] == ""
@@ -354,7 +357,7 @@ def test_raio_x_fechado_no_meio_religa_o_ace(tmp_path, ia_falsa):
     preparar("open(sys.argv[1] + '.pid', 'w').write(str(os.getpid()))\ntime.sleep(60)")
     som, pid = tmp_path / "som.wav", tmp_path / "som.wav.pid"
     som.write_bytes(b"x")
-    ordem = {"modelo": ia.comando(som, []), "som": str(som), "ace": ia.comandos_do_ace(), "limite_s": 60, "log": str(tmp_path / "log")}
+    ordem = {"modelo": ia.comando(som, False), "som": str(som), "ace": ia.comandos_do_ace(), "limite_s": 60, "log": str(tmp_path / "log")}
     vigia = subprocess.Popen([sys.executable, ia.__file__, json.dumps(ordem)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     while not (pid.exists() and pid.read_text()):
         assert vigia.poll() is None
@@ -374,11 +377,7 @@ def test_partes_e_letra_da_ia():
     assert ia.ler_partes("[00:00 - 00:30] Intro: guitarra\n[00:30 - 01:00] pré-refrão: sobe\n[01:00 - 01:40] refrão: tudo", 100) == [
         {"nome": "Intro", "em": 0, "ate": 30}, {"nome": "Pré-refrão", "em": 30, "ate": 60}, {"nome": "Refrão", "em": 60, "ate": 100}]
     assert ia.ler_partes("[00:00 - 00:10] Intro\n[00:10 - 00:20] verso\n[00:20 - 00:30] refrão", 100) == []  # só um pedaço da música
-    assert ia.ler_letra(["[00:01] Ná nananá\n" * 40 + "[01:00] inventado", "[01:02] Volta"]).splitlines() == ["Ná nananá"] * 8 + ["Volta"]
-    voz = [1.0] * 400
-    voz[126] = voz[127] = voz[128] = 0.0
-    assert ia.cortes_da_letra(voz, 0.5) == pytest.approx([0, 63.5, 123.5, 200])
-    assert ia.cortes_da_letra([1.0] * 100, 0.5) == [0, 50]
+    assert ia.ler_letra("[00:01] Volta\n" + "[00:05] Ná nananá\n" * 40 + "[01:00] inventado").splitlines() == ["Volta"] + ["Ná nananá"] * 8
 
 
 def test_ia_recusa_outro_site_e_quem_nao_tem(cliente, musica, monkeypatch):

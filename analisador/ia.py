@@ -36,8 +36,8 @@ def instalada():
     return all(p.exists() for p in (python_da_ia(), PASTA / "pesos", PASTA / "MOSS-Music"))
 
 
-def comando(som, cortes):
-    return [str(python_da_ia()), "-X", "utf8", str(Path(__file__).with_name("ia_modelo.py")), str(PASTA), str(som), json.dumps(cortes)]
+def comando(som, com_letra):
+    return [str(python_da_ia()), "-X", "utf8", str(Path(__file__).with_name("ia_modelo.py")), str(PASTA), str(som), json.dumps(com_letra)]
 
 
 def comandos_do_ace():
@@ -75,60 +75,45 @@ def ler_partes(texto, duracao):
     return partes if len(partes) >= 3 and coberto >= 0.7 * duracao else []
 
 
-def ler_letra(pedacos):
+def ler_letra(texto):
     """Um verso por linha, sem os tempos. Linha fora do formato cai; repetição sem fim é cortada.
 
     Os tempos são ignorados de propósito: eles às vezes travam, e o texto continua certo.
     """
-    letra = []
-    for pedaco in pedacos:
-        seguidas = 0
-        for linha in pedaco.splitlines():
-            verso = re.fullmatch(r"\s*\[\d+:\d+[^\]]*\]\s*(.*\w.*)", linha)
-            if not verso or len(verso[1]) > 200:
-                continue
-            seguidas = seguidas + 1 if letra and letra[-1] == verso[1].strip() else 1
-            if seguidas > 8:  # dois refrões de quatro linhas iguais passam; mais que isso é a IA travada
-                break
-            letra.append(verso[1].strip())
+    letra, seguidas = [], 0
+    for linha in texto.splitlines():
+        verso = re.fullmatch(r"\s*\[\d+:\d+[^\]]*\]\s*(.*\w.*)", linha)
+        if not verso or len(verso[1]) > 200:
+            continue
+        seguidas = seguidas + 1 if letra and letra[-1] == verso[1].strip() else 1
+        if seguidas > 8:  # dois refrões de quatro linhas iguais passam; mais que isso é a IA travada
+            break
+        letra.append(verso[1].strip())
     return "\n".join(letra)
-
-
-def cortes_da_letra(voz, grade, passo_s=60, folga_s=8):
-    """Onde dividir a música para a letra: perto de cada minuto, no ponto com menos voz."""
-    cortes, fim = [0.0], len(voz) * grade
-    while fim - cortes[-1] > passo_s * 1.4:
-        meio = int((cortes[-1] + passo_s) / grade)
-        folga = int(folga_s / grade)
-        i = min(range(meio - folga, meio + folga), key=lambda i: (sum(voz[i - 1 : i + 2]), abs(i - meio)))
-        cortes.append(i * grade)
-    return [*cortes, fim]
 
 
 # ---------- lado do Raio-X ----------
 
 
-def ouvir(som, cortes, avisar):
-    """Devolve {"partes": texto, "letra": [texto, ...], "aviso": texto ou None}. `cortes` vazio: sem letra."""
-    ordem = {"modelo": comando(som, cortes), "som": str(som), "ace": comandos_do_ace(), "limite_s": LIMITE_S,
+def ouvir(som, com_letra, avisar):
+    """Devolve {"partes": texto, "letra": texto, "aviso": texto ou None}."""
+    ordem = {"modelo": comando(som, com_letra), "som": str(som), "ace": comandos_do_ace(), "limite_s": LIMITE_S,
              "log": str(PASTA / "raio-x.log")}
     opcoes = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
-    resposta, erro = {"partes": "", "letra": [], "aviso": None}, None
+    resposta, erro = {"partes": "", "letra": "", "aviso": None}, None
     with subprocess.Popen([sys.executable, __file__, json.dumps(ordem)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, **opcoes) as vigia:
         for linha in vigia.stdout:
             recado = json.loads(linha)
             if "passo" in recado:
                 avisar(recado["passo"])
-            elif "letra" in recado:
-                resposta["letra"].append(recado["letra"])
             elif "erro" in recado:
                 erro = erro or recado["erro"]
             else:
                 resposta |= recado
     if not resposta["partes"]:
         raise ErroDaIA(" ".join(filter(None, [erro or "A IA parou sem responder.", resposta["aviso"]])))
-    if erro and cortes:  # letra pela metade daria uma medida de repetição errada
-        resposta |= {"letra": [], "aviso": " ".join(filter(None, ["A IA não terminou a letra.", erro, resposta["aviso"]]))}
+    if erro and com_letra:
+        resposta |= {"letra": "", "aviso": " ".join(filter(None, ["A IA não terminou a letra.", erro, resposta["aviso"]]))}
     return resposta
 
 
@@ -156,13 +141,16 @@ def religar_ace(ace, espera_s=300):
         try:
             if subprocess.run(tentativa, capture_output=True, timeout=espera_s, stdin=subprocess.DEVNULL).returncode:
                 continue
-            fim = time.monotonic() + espera_s
-            while time.monotonic() < fim:
+        except (OSError, subprocess.SubprocessError):
+            continue
+        fim = time.monotonic() + espera_s
+        while time.monotonic() < fim:
+            try:
                 if estado_do_ace(ace) != "desligado":
                     return True
-                time.sleep(2)
-        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-            continue
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+                pass  # recém-ligado ele demora a responder; ligar de novo faria carregar tudo duas vezes
+            time.sleep(2)
     return False
 
 

@@ -1,6 +1,6 @@
 """Roda o MOSS-Music numa música. Usa o Python da IA, não o do Raio-X; quem chama é o ia.py.
 
-Uso: ia_modelo.py <pasta da IA> <som wav> <cortes da letra, em JSON>. Escreve um JSON por linha.
+Uso: ia_modelo.py <pasta da IA> <som wav> <true ou false: escrever a letra>. Escreve um JSON por linha.
 """
 
 import json
@@ -9,7 +9,7 @@ import re
 import sys
 
 os.environ |= {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1"}
-PASTA, SOM, CORTES = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
+PASTA, SOM, COM_LETRA = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
 sys.path.insert(0, os.path.join(PASTA, "MOSS-Music"))
 
 import soundfile  # noqa: E402
@@ -89,10 +89,9 @@ def main():
     modelo = carregar()
     dizer(passo="Ouvindo as partes da música")
     dizer(partes=perguntar(modelo, proc, som, PARTES, 900))
-    pares = list(zip(CORTES, CORTES[1:]))
-    for i, (a, b) in enumerate(pares, 1):
-        dizer(passo=f"Escrevendo a letra, pedaço {i} de {len(pares)}")
-        dizer(letra=perguntar(modelo, proc, som[int(a * taxa) : int(b * taxa)], LETRA, 700))
+    if COM_LETRA:  # a música inteira de uma vez: em pedaços de 1 minuto a IA inventou repetições
+        dizer(passo="Escrevendo a letra")
+        dizer(letra=perguntar(modelo, proc, som, LETRA, 2200))
 
 
 if __name__ == "__main__":

@@ -156,8 +156,7 @@ def ouvir_com_ia(audio, sr, medidas, dados, voz, refroes):
         with tempfile.TemporaryDirectory() as pasta:
             som = Path(pasta) / "som.wav"
             soundfile.write(som, librosa.resample(audio.mean(axis=1), orig_sr=sr, target_sr=16000), 16000)
-            cortes = ia.cortes_da_letra(medidas["voz"], motor.GRADE) if falta_letra else []
-            resposta = ia.ouvir(som, cortes, lambda passo: escuta.update(passo=passo))
+            resposta = ia.ouvir(som, falta_letra, lambda passo: escuta.update(passo=passo))
         partes = ia.ler_partes(resposta["partes"], duracao)
         if not partes:
             raise ia.ErroDaIA(" ".join(filter(None, ["A IA respondeu de um jeito que não deu para usar. Nada mudou.", resposta["aviso"]])))
