@@ -33,7 +33,9 @@ Antes dos blocos, o relatório traz um resumo (ponto forte, maior risco, o que f
 
 - A entrada da voz e os refrões são estimados. Confira ouvindo e corrija na própria página.
 - O detector de voz foi treinado em fala, então trechos cantados suaves podem aparecer como "sem voz".
-- Um refrão final que sobe de tom pode não ser contado.
+- O relatório mostra até 3 refrões. Com só 2 na música, o começo marcado costuma cair antes do certo.
+- O tom aparece como estimativa quando duas opções empatam. Maior e menor com as mesmas notas ainda podem se confundir.
+- Sem letra colada, o sistema usa a que estiver dentro do MP3 e avisa no relatório.
 
 ## Desenvolvimento
 

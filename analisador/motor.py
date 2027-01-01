@@ -79,6 +79,43 @@ def ler(caminho):
     return audio[:, :2], sr
 
 
+def letra_do_arquivo(caminho):
+    """Letra guardada no MP3 (quadro USLT do ID3v2.2 a 2.4) ou texto vazio."""
+    def inteiro(b, bits):
+        return sum(x << bits * i for i, x in enumerate(reversed(b)))
+
+    with open(caminho, "rb") as arquivo:
+        cabecalho = arquivo.read(10)
+        if len(cabecalho) < 10 or cabecalho[:3] != b"ID3" or cabecalho[3] not in (2, 3, 4):
+            return ""
+        versao, opcoes = cabecalho[3], cabecalho[5]
+        dados = arquivo.read(inteiro(cabecalho[6:], 7))
+    if opcoes & 0x80 and versao < 4:
+        dados = dados.replace(b"\xff\x00", b"\xff")
+    i = 0
+    if opcoes & 0x40 and versao > 2:  # cabeçalho estendido
+        i = inteiro(dados[:4], 7) if versao == 4 else inteiro(dados[:4], 8) + 4
+    nome, topo = (3, 6) if versao == 2 else (4, 10)
+    while i + topo <= len(dados) and dados[i]:
+        tamanho = inteiro(dados[i + nome : i + 2 * nome], 7 if versao == 4 else 8)
+        quadro = dados[i + topo : i + topo + tamanho]
+        if dados[i : i + nome] in (b"USLT", b"ULT"):
+            formato = dados[i + 9] if versao > 2 else 0
+            if formato & (0x0C if versao == 4 else 0xC0):  # comprimido ou cifrado
+                return ""
+            if versao == 4 and formato & 0x01:
+                quadro = quadro[4:]
+            if versao == 4 and formato & 0x02:
+                quadro = quadro.replace(b"\xff\x00", b"\xff")
+            if len(quadro) < 5 or quadro[0] > 3:
+                return ""
+            codigo = ("latin-1", "utf-16", "utf-16-be", "utf-8")[quadro[0]]
+            texto = quadro[4:].decode(codigo, "replace").partition("\0")[2]  # antes do zero vem a descrição
+            return texto.strip("\ufeff\0 \r\n").replace("\r\n", "\n").replace("\r", "\n")[:20000]
+        i += topo + tamanho
+    return ""
+
+
 # ---------- medidas do som ----------
 
 
@@ -135,64 +172,82 @@ def faixas(mascara, minimo):
     return [[float(a * GRADE), float(b * GRADE)] for a, b in pares if (b - a) * GRADE >= minimo]
 
 
-def achar_refroes(chroma, volume, voz, desde=0.0, janela_s=24, distancia_s=30):
-    """Trecho cantado, forte e que se repete; devolve os inícios em segundos.
+def firmar_voz(voz):
+    """Canto com banda oscila muito no detector de fala: começa em 0,2 e segue até cair de 0,08."""
+    suave = media_movel(voz, 3)
+    cantado = np.zeros(len(voz), bool)
+    for a, b in faixas(suave > 0.08, 0):
+        i, j = int(a / GRADE), int(b / GRADE)
+        cantado[i:j] = suave[i:j].max() > 0.2
+    return np.where(cantado, np.maximum(voz, 0.5), np.minimum(voz, 0.3))
 
-    Só olha a partir de `desde` (entrada da voz). Repetições a menos de `distancia_s`
-    contam como o mesmo refrão, para não confundir com a volta dos acordes.
 
-    ponytail: compara a harmonia na mesma tonalidade, então um refrão final com subida
-    de tom não conta. Trocar por um modelo de estrutura se isso atrapalhar.
+def semelhanca(x):
+    """Quanto cada segundo se parece com cada outro: linha = distância, coluna = instante."""
+    x = x - x.mean(axis=1, keepdims=True)
+    x = x / (np.linalg.norm(x, axis=0) + 1e-9)
+    todos = x.T @ x
+    n = len(todos)
+    saida = np.full((n, n), -1.0)
+    for d in range(n):
+        saida[d, : n - d] = np.diagonal(todos, d)
+    return saida
+
+
+def achar_refroes(melodia, timbre, voz, desde=0.0, janela_s=12, antes_s=8, distancia_s=30):
+    """Inícios, em segundos, do trecho cantado que volta 3 vezes (ou 2, se não houver 3).
+
+    O que marca o começo é a semelhança surgir ali: antes de cada refrão vem uma parte
+    diferente (pré-refrão, ponte, solo), então as voltas só ficam iguais a partir dele.
+
+    ponytail: devolve no máximo 3 refrões e custa n³ na duração, em passos de 1 s.
     """
-    n = int(janela_s / GRADE)
-    total = chroma.shape[1] - n
-    if total < n:
+    vezes = round(1 / GRADE)
+    n = len(voz) // vezes
+    por_segundo = lambda x: x[..., : n * vezes].reshape(*x.shape[:-1], n, vezes).mean(axis=-1)
+    timbre = por_segundo(timbre)
+    timbre = (timbre - timbre.mean(axis=1, keepdims=True)) / (timbre.std(axis=1, keepdims=True) + 1e-9)
+    igual = (semelhanca(por_segundo(melodia)) + semelhanca(timbre)) / 2
+    virada = np.zeros(n + 1)  # troca de timbre: 6 s depois contra 6 s antes
+    for i in range(6, n - 5):
+        virada[i] = np.linalg.norm(timbre[:, i : i + 6].mean(axis=1) - timbre[:, i - 6 : i].mean(axis=1))
+    virada /= virada.max() + 1e-9
+    soma_voz = np.concatenate([[0], np.cumsum(np.minimum(por_segundo(voz) * 2, 1))])
+    primeiro = min(max(int(desde), 0), n)
+
+    def melhor(curvas, voltas):
+        """Maior nota entre as curvas (uma por linha); `voltas` são as distâncias até as repetições."""
+        fim = n - janela_s - voltas[-1]
+        t = np.arange(primeiro, max(int(fim.max()) + 1, primeiro))
+        if not len(t):
+            return -9.0, 0.0, []
+        soma = np.concatenate([np.zeros((len(curvas), 1)), np.cumsum(curvas, axis=1)], axis=1)
+        media = lambda a, b: (soma[:, b] - soma[:, a]) / np.maximum(b - a, 1)
+        dentro = media(t, t + janela_s)
+        salto = media(t, t + antes_s) - media(np.maximum(t - antes_s, 0), t)
+        inicios = np.stack([np.broadcast_to(t + np.reshape(v, (-1, 1)), dentro.shape) for v in [0, *voltas]])
+        ate = np.minimum(inicios + janela_s, n)
+        canto = ((soma_voz[ate] - soma_voz[np.minimum(inicios, n)]) / janela_s).mean(axis=0)
+        nota = dentro + 1.5 * np.clip(salto, -0.5, 0.5) + 0.3 * canto + 0.5 * virada[np.minimum(inicios, n)].mean(axis=0)
+        nota[t > fim[:, None]] = -9
+        i, j = np.unravel_index(nota.argmax(), nota.shape)
+        return float(nota[i, j]), float(dentro[i, j]), [float(x) for x in inicios[:, i, j]]
+
+    distancias = np.arange(distancia_s, n - janela_s)
+    if not len(distancias):
         return []
-    c = chroma - chroma.mean(axis=1, keepdims=True)
-    c = c / (np.linalg.norm(c, axis=0) + 1e-9)
-    pontual = c.T @ c
-    diagonal = np.zeros((total, total))
-    for lag in range(-total + 1, total):
-        d = np.diagonal(pontual, lag)
-        acumulado = np.concatenate([[0], np.cumsum(d)])
-        medias = (acumulado[n:] - acumulado[:-n]) / n
-        m = total - abs(lag)
-        indices = np.arange(m)
-        diagonal[indices + max(-lag, 0), indices + max(lag, 0)] = medias[:m]
-    limite = max(0.45, float(np.percentile(diagonal, 93)))
-
-    def medias_na_janela(x):
-        s = np.concatenate([[0], np.cumsum(x)])
-        return ((s[n:] - s[:-n]) / n)[:total]
-
-    def escala(x):
-        return (x - x.min()) / (np.ptp(x) + 1e-9)
-
-    forca = escala(medias_na_janela(volume)) + 0.5 * escala(medias_na_janela(voz))
-
-    primeiro = min(max(int(desde / GRADE), 0), total - 1)
-    longe = int(distancia_s / GRADE)
-
-    def repeticoes(i):
-        linha = diagonal[i].copy()
-        achados = [i]
-        linha[:primeiro] = -1
-        linha[max(0, i - longe) : i + longe] = -1
-        while linha.max() > limite:
-            j = int(linha.argmax())
-            achados.append(j)
-            linha[max(0, j - longe) : j + longe] = -1
-        return achados
-
-    melhor, melhor_nota = [], -1.0
-    for i in range(primeiro, total):
-        achados = repeticoes(i)
-        if len(achados) < 2:
-            continue
-        nota = float(np.mean(forca[achados])) + 0.15 * min(len(achados), 4)
-        if nota > melhor_nota:
-            melhor, melhor_nota = achados, nota
-    return sorted(float(j * GRADE) for j in melhor)
+    dois = melhor(igual[distancias], [distancias])
+    tres = (-9.0, 0.0, [])
+    for d in distancias:
+        outras = np.arange(d + distancia_s, n - janela_s)
+        if len(outras):
+            fim_a_fim = np.full((len(outras), n), -1.0)
+            fim_a_fim[:, : n - d] = igual[outras - d, d:]
+            curvas = np.minimum(np.minimum(igual[d], igual[outras]), fim_a_fim)
+            tres = max(tres, melhor(curvas, [np.full(len(outras), d), outras]))
+    if tres[1] > 0.35 * max(dois[1], 0.5):
+        return tres[2]
+    return dois[2] if dois[1] > 0.45 else []
 
 
 def achar_trecho(volume, voz, refroes, duracao, janela_s=15):
@@ -216,17 +271,25 @@ def achar_trecho(volume, voz, refroes, duracao, janela_s=15):
     return melhor
 
 
-def tonalidade(chroma):
-    maior = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
-    menor = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
+def tonalidade(mono):
+    """Tom mais provável e se ele ganha com folga do segundo colocado.
+
+    Só até 2 kHz e sem elevar ao quadrado: acima disso os harmônicos da guitarra distorcida
+    inventam uma terça maior. Perfis no molde de Temperley, com a sétima menor do rock e do pop.
+    """
+    espectro = np.abs(librosa.stft(mono, n_fft=4096, hop_length=2048))
+    frequencias = librosa.fft_frequencies(sr=SR, n_fft=4096)
+    espectro[(frequencias < 60) | (frequencias > 2000)] = 0
+    media = librosa.feature.chroma_stft(S=espectro, sr=SR, norm=1).mean(axis=1)
+    maior = np.array([5, 2, 3.5, 2, 4.5, 4, 2, 4.5, 2, 3.5, 1.5, 4])
+    menor = np.array([5, 2, 3.5, 4.5, 2, 4, 2, 4.5, 3.5, 2, 3.5, 2.5])
     notas = ["Dó", "Dó♯", "Ré", "Mi♭", "Mi", "Fá", "Fá♯", "Sol", "Lá♭", "Lá", "Si♭", "Si"]
-    media = chroma.mean(axis=1)
-    opcoes = [
-        (np.corrcoef(np.roll(perfil, t), media)[0, 1], f"{notas[t]} {modo}")
+    opcoes = sorted(
+        (float(np.corrcoef(np.roll(perfil, t), media)[0, 1]), f"{notas[t]} {modo}")
         for t in range(12)
         for perfil, modo in ((maior, "maior"), (menor, "menor"))
-    ]
-    return max(opcoes)[1]
+    )
+    return opcoes[-1][1], opcoes[-1][0] - opcoes[-2][0]
 
 
 def medir(audio, sr):
@@ -240,14 +303,16 @@ def medir(audio, sr):
 
     rms = librosa.feature.rms(S=espectro, frame_length=2048)[0]
     volume = 10 * np.log10(na_grade(rms**2, passo, pontos) + 1e-10)
-    chroma = librosa.feature.chroma_stft(S=espectro**2, sr=SR)
     frequencias = librosa.fft_frequencies(sr=SR, n_fft=2048)
     regiao_da_voz = ((frequencias > 250) & (frequencias < 2000))[:, None]
     melodia = librosa.feature.chroma_stft(S=(espectro * regiao_da_voz) ** 2, sr=SR)
     melodia = np.array([na_grade(linha, passo, pontos) for linha in melodia])
+    mel = librosa.feature.melspectrogram(S=espectro**2, sr=SR)
+    timbre = librosa.feature.mfcc(S=librosa.power_to_db(mel), n_mfcc=13)[1:]
+    timbre = np.array([na_grade(linha, passo, pontos) for linha in timbre])
     voz = na_grade(*curva_de_voz(mono, SR), pontos)
 
-    ataques = librosa.onset.onset_strength(S=librosa.power_to_db(librosa.feature.melspectrogram(S=espectro**2, sr=SR)))
+    ataques = librosa.onset.onset_strength(S=librosa.power_to_db(mel))
     # find_peaks no lugar de librosa.onset e librosa.beat: as versões com numba derrubam o
     # processo (segfault em peak_pick) com o numpy 2.5.
     batidas, _ = find_peaks(ataques, prominence=ataques.std(), distance=3)
@@ -275,14 +340,17 @@ def medir(audio, sr):
     if audio.shape[1] == 2 and audio[:, 0].std() > 1e-6 and audio[:, 1].std() > 1e-6:
         fase = float(np.corrcoef(audio[:, 0], audio[:, 1])[0, 1])
 
+    tom, folga_do_tom = tonalidade(mono)
     return {
         "duracao": duracao,
         "volume": volume - np.percentile(volume, 75),
-        "voz": voz,
-        "entrada_voz": entrada_da_voz(voz),
+        "voz": firmar_voz(voz),
+        "entrada_voz": entrada_da_voz(voz),  # na curva original: a firmada confunde introdução com canto
         "melodia": melodia,
+        "timbre": timbre,
         "bpm": float(bpm),
-        "tom": tonalidade(chroma),
+        "tom": tom,
+        "folga_do_tom": folga_do_tom,
         "ataques_por_s": len(batidas) / duracao,
         "firmeza": firmeza,
         "brilho": brilho,
@@ -392,7 +460,7 @@ def avaliar(m, letra=None, titulo="", instrumental=False, refroes_em=None, voz_e
     if refroes_em:
         refroes = sorted({r for r in refroes_em if r < duracao - 5})
     else:
-        refroes = achar_refroes(m["melodia"], volume, canto, max((entrada or 0) - 2, 0))
+        refroes = achar_refroes(m["melodia"], m["timbre"], canto, max((entrada or 0) - 2, 0))
         if refroes and entrada is not None:
             refroes[0] = max(refroes[0], entrada)
     lista = []
@@ -517,6 +585,7 @@ def avaliar(m, letra=None, titulo="", instrumental=False, refroes_em=None, voz_e
         "duracao": round(duracao, 1),
         "bpm": round(m["bpm"]),
         "tom": m["tom"],
+        "tom_estimado": m["folga_do_tom"] < 0.05,
         "entrada_voz": entrada,
         "refroes": refroes,
         "refroes_informados": bool(refroes_em),

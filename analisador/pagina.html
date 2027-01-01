@@ -119,7 +119,7 @@ summary { cursor: pointer; font: 600 20px/1.3 var(--titulo) }
           <option>Forró e piseiro</option><option>Gospel</option><option>Rap e trap</option><option>Rock</option><option>Eletrônica</option><option>Outro</option>
         </select>
       </label>
-      <label>Letra (opcional) <textarea name="letra" maxlength="20000" placeholder="Cole a letra para medir a repetição e o título"></textarea></label>
+      <label>Letra (opcional) <textarea name="letra" maxlength="20000" placeholder="Cole a letra para medir a repetição e o título. Se ficar vazio, uso a que estiver dentro do MP3"></textarea></label>
       <label class="marcar"><input type="checkbox" name="instrumental" value="true"> É instrumental, sem voz</label>
       <p class="erro" id="erro" role="alert"></p>
       <button class="principal" id="analisar">Analisar música</button>
@@ -202,7 +202,7 @@ function escolher(f) {
   arquivo = f;
   $("#alvo-nome").textContent = f.name;
   $("#alvo-apoio").textContent = "Clique para trocar";
-  $("#ficha").titulo.value = f.name.replace(/\.[^.]+$/, "");
+  $("#ficha").titulo.value = f.name.replace(/\.[^.]+$/, "").replace(/^\d{1,3}(?:\s*[.)]\s+|\s+-\s+|_+|[.)](?=\p{L}))(?=.*\p{L})/u, "");  // igual ao servidor
   $("#erro").textContent = "";
 }
 $("#arquivo").onchange = e => escolher(e.target.files[0]);
@@ -236,6 +236,7 @@ $("#ajuste").onsubmit = e => {
   e.preventDefault();
   const dados = new FormData(e.target);
   for (const campo of ["titulo", "genero", "letra", "instrumental"]) dados.set(campo, atual[campo]);
+  if (atual.letra_do_arquivo) dados.delete("letra");  // o servidor lê de novo e continua dizendo de onde veio
   // só manda o que a pessoa mudou, para não fixar uma estimativa como se fosse correção
   if (!atual.voz_informada && dados.get("voz_em") === e.target.voz_em.defaultValue) dados.delete("voz_em");
   if (!atual.refroes_informados && dados.get("refroes_em") === e.target.refroes_em.defaultValue) dados.delete("refroes_em");
@@ -282,8 +283,8 @@ function mostrar(r, doHistorico) {
 
   $("#nota").replaceChildren(String(r.nota), novo("small", "/100"));
   $("#titulo").textContent = r.titulo;
-  $("#resumo").textContent = [r.genero, tempo(r.duracao), `${r.bpm} BPM`, r.tom].filter(Boolean).join(", ");
-  $("#ressalva").textContent = `A nota mede se a música tem características comuns em hits. Não é chance de virar hit. Ainda falta comparar com o gênero, então ela usa ${r.peso_avaliado} dos 100 pontos.`;
+  $("#resumo").textContent = [r.genero, tempo(r.duracao), `${r.bpm} BPM`, r.tom_estimado ? `${r.tom} (estimativa)` : r.tom].filter(Boolean).join(", ");
+  $("#ressalva").textContent = `A nota mede se a música tem características comuns em hits. Não é chance de virar hit. Ainda falta comparar com o gênero, então ela usa ${r.peso_avaliado} dos 100 pontos.${r.letra_do_arquivo ? " A letra usada veio de dentro do arquivo." : ""}`;
   desenhar(r);
 
   const definir = (lista, pares) => lista.replaceChildren(...pares.flatMap(([nome, texto, classe]) => [novo("dt", nome), novo("dd", texto, classe)]));
