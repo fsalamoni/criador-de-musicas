@@ -12,6 +12,7 @@ The service that holds the models answers HTTP on this computer. The page, the d
 - [Get the audio](#get-the-audio)
 - [Control a song](#control-a-song)
 - [Scores and covers](#scores-and-covers)
+- [Stems](#stems)
 - [Library](#library)
 - [Prompts](#prompts)
 - [Settings](#settings)
@@ -198,9 +199,9 @@ curl -s -X POST $ACE/api/sessions -d '{
 | --- | --- | --- |
 | `caption` | text | What the song should sound like: style, instruments, mood, voice, tempo |
 | `lyrics` | text | Lyrics with section tags such as `[Verse]`; empty for an instrumental |
-| `duration` | seconds | Omit for automatic length. ACE-Step and YuE2 also accept `-1`. Flash accepts 0.08–600 seconds, YuE2 accepts 1–360 whole seconds, ACE-Step 1.5 accepts 10–600 and 1.0 accepts 10–240. |
+| `duration` | seconds | Omit for automatic length. On Flash it is the length the plan aims for, not a cut: the song ends when the model ends it, so the lyrics are never cut off (use `max_duration` for a hard stop). ACE-Step and YuE2 also accept `-1`. Flash accepts 0.08–600 seconds, YuE2 accepts 1–360 whole seconds, ACE-Step 1.5 accepts 10–600 and 1.0 accepts 10–240. |
 | `yue2_cot` | text | Native YuE2 only. `full` plans melody and chords, `melody` plans just the melody, and `off` skips ABC. Defaults to `full` for new songs and `melody` with a supplied score. A score requires `full` or `melody`. |
-| `max_duration` | seconds | Upper limit; a smaller `max_duration` also limits `duration` |
+| `max_duration` | seconds | Upper limit, a hard stop (600 when omitted); a smaller `max_duration` also limits `duration` |
 | `seed` | integer | Sampling seed. Missing or negative: the service draws one and reports it in `options.seed`. |
 | `abc` | boolean | `true`: write a score before the music |
 | `music` | boolean | `false`: write the score only, no audio |
@@ -299,6 +300,16 @@ The song as a file: 48 kHz stereo, loudness-matched to −16 LUFS. It works for 
 curl -s $ACE/api/sessions/$ID/mp3 -o song.mp3
 ```
 
+Add `?lufs=-14` (any value from −30 to −6) for a delivery master: the same chain normalized to that loudness, with peaks held under −1 dBTP. Common targets are −14 for streaming, −16 for podcasts and −23 for broadcast.
+
+### `GET /api/sessions/{id}/stems/all.zip`
+
+After a separation (see [Stems](#stems)): every track as 32-bit float WAV at the song's level, a Reaper project (`project.rpp`), the lyrics and `song.json`.
+
+### `POST /api/sessions/{id}/repaint`
+
+Body `{"start": S, "end": E, "seed": N}` (seconds; `seed` optional). ACE-Step 1.5 Turbo writes seconds S to E of a finished song again with its description and lyrics, and the reply is the whole song as FLAC, the rest of it untouched. An E past the song's end (at most 600) extends it from S. The service unloads its resident models for the rewrite and reloads them afterwards, so it refuses while songs are queued and new songs wait meanwhile. Needs `acemusic setup --model ace-step-1.5 --step-lm 0.6B --step-dit turbo`; see [ESTUDIO.md](../ESTUDIO.md).
+
 ### `GET /api/sessions/{id}/pcm?start=S&end=E`
 
 Raw samples S to E, for playing a song while it is generated. The body is 32-bit float, little-endian, stereo interleaved, at 48 kHz: 8 bytes per sample frame. A request covers at most 32 seconds (1 536 000 frames) and cannot go past the `end` of the last `audio` event.
@@ -363,6 +374,59 @@ Give the original's length as `duration`, and its lyrics as `lyrics` to keep the
 
 `GET /api/cover` says whether SheetSage2 is set up: `ready`, `folder`, `device`, `error`. `POST /api/cover/setup` with `{"folder": "/path/to/folder"}` checks a folder that holds `SheetSage2/`, `MERT-v2-FullSong/` and `.venv/`, and remembers it when it works. [COVER.md](COVER.md) describes the installation.
 
+## Stems
+
+### `GET /api/sessions/{id}/stems`
+
+The song's tracks, the task running on them, and the audio.cpp models installed for each kind of work:
+
+```json
+{"status": "complete", "model": "htdemucs", "family": "htdemucs", "license": "MIT (Meta Demucs)", "scale": 0.904, "seconds": 8.11,
+ "stems": [{"name": "vocals", "file": "vocals.opus", "url": "/api/sessions/ID/stems/vocals.opus", "export": "/api/sessions/ID/stems/vocals/audio", "peak": 0.73, "rms": 0.09, "score": false, "notes": true},
+           {"name": "vocals-sung", "url": "/api/sessions/ID/stems/vocals-sung.opus", "export": "/api/sessions/ID/stems/vocals-sung/audio", "peak": 0.56, "rms": 0.08, "score": false, "notes": false,
+            "derived": {"from": "vocals", "kind": "svs", "model": "soulx-svs", "family": "soulx_singer", "license": "Apache-2.0", "reference": {"song": "ID2", "track": "vocals"}}}],
+ "sections": [{"start": 0.0, "label": "A"}, {"start": 16.8, "label": "B"}],
+ "job": {"kind": "svs", "track": "vocals", "status": "complete", "model": "soulx-svs", "output": "vocals-sung", "seconds": 169.06},
+ "models": {"htdemucs": {"family": "htdemucs", "backend": "metal", "license": "MIT (Meta Demucs)", "available": true}},
+ "tools": {"midi": {"rosvot": {"family": "rosvot", "backend": "metal", "license": "Apache-2.0 (checkpoints), MIT (code)", "available": true}},
+           "svc": {"soulx-svc": {"family": "soulx_singer", "backend": "metal", "license": "Apache-2.0", "available": true}},
+           "svs": {"soulx-svs": {"family": "soulx_singer", "backend": "metal", "license": "Apache-2.0", "available": true}}},
+ "transcription": true}
+```
+
+`status` is `none`, `running`, `complete`, `failed` or `cancelled`. Stems are stored as Opus at `scale` so that none clips; multiplied by `1 / scale` they add up to the song. Sections with the same `label` sound alike. When a later separation failed or was cancelled, the earlier stems stay and `last_attempt` says what happened. `transcription` says whether SheetSage2 is set up. `engine` says whether an audio.cpp engine is installed. Each model in `models` and `tools` has `available`, and when it is false, `reason`: `engine` (no audio.cpp engine is installed) or `build` (the installed engines do not include its family or device). A model whose weights are missing is not listed. A slow separation model has `slow: true` and `pace`, the seconds of work per second of audio where it was measured (DeFormer on Apple Metal), or `null`.
+
+A track with `derived` was made in the Studio from the track `from`: `kind` `svc` is a voice conversion, `svs` singing synthesis. `notes` says whether the track has an audio.cpp transcription. `job` is the last track task on this song (`kind` `midi`, `svc` or `svs`); while its `status` is `running`, separation and other tasks wait. `tools` lists the installed models per kind of task with their licenses; each license applies to what the model makes.
+
+### `POST /api/sessions/{id}/stems`
+
+`{"model": "htdemucs"}` starts a separation of a finished song and returns the running state; poll the GET until `status` changes. While a separation runs, the state has `progress`, and while a track task runs, `job.progress`: `{"kind", "steps", "step", "step_index", "stage", "done", "total", "piece", "pieces", "fraction", "started", "step_started", "unit", "advanced", "updated"}`. `done` of `total` are the chunks, windows or segments the model has finished in the current step, as the audio.cpp engine counts them; `fraction` is the share of the whole task done, or `null` while the current step cannot count its work. `piece` of `pieces` is set when a long track is sent to the model in pieces. `unit` is `chunk` when `done` counts pieces of the audio, which take about the same time each, or `phase` when it counts a model's fixed stages (ROSVOT), from which no time left should be estimated; `advanced` is when the count last moved. Times are Unix seconds. `model` may be left out when one model is installed. `POST /api/sessions/{id}/stems/cancel` stops a separation or a track task.
+
+### Tracks
+
+| Request | What it does |
+| --- | --- |
+| `GET …/stems/{name}.opus` | The stored track, Opus at `scale` |
+| `GET …/stems/{name}/audio.{format}` | The track at the song's level in a download format: `flac`, `mp3`, `wav`, `m4a` (AAC) or `opus` |
+| `POST …/stems/{name}/notes` `{"model": "rosvot"}` | Transcribes the track to MIDI with an audio.cpp model from `tools.midi`. `{name}` `mix` transcribes the whole song. Returns the running state; poll the GET until `job.status` changes |
+| `GET …/stems/{name}/notes` | The kept transcription: `model`, `family`, `license`, `seconds`, `parts` (`name`, `program`, `drums`, `notes` as `[start, end, MIDI pitch, velocity]` in seconds) |
+| `GET …/stems/{name}/notes.mid` | The same transcription as a standard MIDI file |
+| `POST …/stems/{name}/lyrics` `{"model": "qwen3-asr"}` | Transcribes the lyrics of a vocal track with an audio.cpp model from `tools.asr`; an optional `language` (for example `"Chinese"`) skips language detection. Returns the running state; poll the GET until `job.status` changes |
+| `GET …/stems/{name}/lyrics` | The kept lyrics: `model`, `family`, `license`, `seconds`, `language`, `text`, `lines` (`start`, `end` in seconds, `text`) and `words` (`word`, `start`, `end`) |
+| `POST …/stems/{name}/convert` | Gives a vocal track another voice and keeps the melody, words and timing; see below. The result is a new track `{name}-{model}` |
+| `POST …/stems/{name}/sing` | Sings the lyrics again on the vocal's melody in another voice; see below. The result is a new track `{name}-sung` |
+| `POST …/stems/references` | The body is an audio file (at most 50 MB, shorter than 10 minutes). Returns `{"upload": "ref-…"}` to use as a voice reference |
+| `POST …/stems/{name}/delete` `{}` | Removes a track made in the Studio; separated stems are replaced by separating again |
+| `POST …/stems/save` `{"tracks": [{"name": "drums", "volume": 1.0}, …]}` | Mixes the tracks at their volumes (0 to 2) into a new song in the library and returns it. `song.studio` names the source song and the tracks |
+
+`convert` takes `{"model": "soulx-svc", "reference": {"song": "ID2", "track": "vocals"}, "pitch_shift": 0}`. The reference is another song's separated track, or `{"upload": "ref-…"}`; `convert` uses its loudest 30 s. `pitch_shift` is in semitones, from −24 to 24.
+
+`sing` takes the same fields and `lyrics`, the words to sing; the song's own lyrics are used when it is left out. `reference.lyrics` gives the words the reference sings; it is required with an uploaded reference, and with a library song it replaces that song's lyrics or their transcription. The vocal's notes and the reference's notes are read with ROSVOT, which must be installed; one sung phrase of 6 to 16 s from the reference sets the voice. Lyrics are Mandarin, plus vocables such as oh, yeah or la; other English words are refused with the list of words to change.
+
+### `POST /api/sessions/{id}/stems/{name}/score`
+
+Transcribes one stem with SheetSage2 and keeps the result. The reply has `abc` and `notes`, a list of `[start, end, MIDI pitch]` with times in seconds. The GET returns the kept result, or `{"abc": null}`.
+
 ## Library
 
 ### `GET /api/sessions`
@@ -394,7 +458,7 @@ curl -s "$ACE/api/sessions?q=jazz&sort=newest&offset=0"
 
 ### `POST /api/sessions/{id}/song`
 
-Changes a song's library entry: any of `title`, `rating` (1 liked, −1 disliked, 0 neither) and `workspace`; for an uploaded song also `caption` and `lyrics`. Replies with the entry.
+Changes a song's library entry: any of `title`, `rating` (1 liked, −1 disliked, 0 neither), `workspace` and `comment` (the listener's note, at most 4000 characters; an empty string or `null` removes it); for an uploaded song also `caption` and `lyrics`. Replies with the entry. A song with a comment carries it as `song.comment` in `GET /api/sessions/{id}` and as `comment` in the library rows, and the library search (`q`) also matches it.
 
 ```sh
 curl -s -X POST $ACE/api/sessions/$ID/song -d '{"title": "Evening piano", "rating": 1}'

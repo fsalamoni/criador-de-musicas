@@ -547,6 +547,29 @@ fn outside_appimage(
     changes
 }
 
+/// How much of a failed command's output is kept for the page and the log.
+const KEPT_LINES: usize = 200;
+
+/// A setup command that ran and reported a failure, with the last lines it printed. The
+/// command line has shown them already; the desktop page shows them from here.
+#[derive(Debug)]
+pub struct CommandFailed {
+    pub status: String,
+    pub output: Vec<String>,
+}
+
+impl std::fmt::Display for CommandFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Command failed ({}). See the output above; retry after fixing the reported error.",
+            self.status
+        )
+    }
+}
+
+impl std::error::Error for CommandFailed {}
+
 /// Stream both pipes while the child runs, so dependency downloads cannot deadlock
 /// behind a full stderr buffer and the desktop can show the same output as the CLI.
 pub fn run(command: &mut Command, progress: &mut impl FnMut(&str)) -> Result<()> {
@@ -576,14 +599,21 @@ pub fn run(command: &mut Command, progress: &mut impl FnMut(&str)) -> Result<()>
         });
     }
     drop(sender);
+    let mut output = std::collections::VecDeque::new();
     for line in receiver {
         progress(&line);
+        if output.len() == KEPT_LINES {
+            output.pop_front();
+        }
+        output.push_back(line);
     }
     let status = child.wait()?;
     if !status.success() {
-        bail!(
-            "Command failed ({status}). See the output above; retry after fixing the reported error."
-        );
+        return Err(CommandFailed {
+            status: status.to_string(),
+            output: output.into(),
+        }
+        .into());
     }
     Ok(())
 }
@@ -847,11 +877,16 @@ fn ensure_profile(profile: Profile, mut progress: impl FnMut(&str)) -> Result<Pa
     if profile == Profile::Step15Vllm && cfg!(target_os = "macos") {
         bail!("ACE-Step vLLM requires a supported GPU. Use Transformers on Apple silicon.");
     }
-    let extras = if profile == Profile::Flash {
+    let mut extras = if profile == Profile::Flash {
         platform
     } else {
         profile.extras().to_vec()
     };
+    // Once the singing model has been installed, every environment the engine can run in
+    // keeps its Mandarin reader.
+    if singing_marker(&root).is_file() {
+        extras.push(SINGING);
+    }
     // The Windows and Linux environment is the CUDA one: several GB that only an NVIDIA
     // GPU can use. Check before downloading it on an AMD or GPU-less machine.
     if profile != Profile::AudioCpp && !cfg!(target_os = "macos") && hardware.gpus.is_empty() {
@@ -993,6 +1028,7 @@ fn ensure_profile(profile: Profile, mut progress: impl FnMut(&str)) -> Result<Pa
             (true, "yue2") => "yue2-rocm",
             (true, "step10") => "step10",
             (true, "step15") => "step15-rocm",
+            (true, SINGING) => SINGING,
             (true, _) => continue,
             (false, name) => name,
         };
@@ -1023,6 +1059,84 @@ fn ensure_profile(profile: Profile, mut progress: impl FnMut(&str)) -> Result<Pa
 
 /// Probe package metadata only. Use explicit exits so Python -O cannot
 /// disable the checks when an external environment is reused.
+/// The extra that singing synthesis needs: pypinyin, which reads Mandarin lyrics.
+const SINGING: &str = "singing";
+/// The same requirement as pyproject.toml's `singing` extra, for an environment that is
+/// already installed.
+const SINGING_PACKAGE: &str = "pypinyin>=0.53,<1";
+
+fn singing_marker(root: &Path) -> PathBuf {
+    root.join("extras").join(SINGING)
+}
+
+/// Prepare singing synthesis when its model is installed rather than for everyone: add
+/// pypinyin to each managed environment that is already installed, and mark the runtime so
+/// that environments set up later include it. An explicitly chosen interpreter
+/// (`ACEMUSIC_PYTHON`, a checkout) is left to its owner.
+pub fn add_singing(mut progress: impl FnMut(&str)) -> Result<()> {
+    let root = root();
+    fs::create_dir_all(singing_marker(&root).parent().unwrap())?;
+    fs::write(singing_marker(&root), SINGING_PACKAGE)?;
+    let mut done = Vec::new();
+    for profile in [
+        Profile::Flash,
+        Profile::AudioCpp,
+        Profile::Yue2,
+        Profile::Step10,
+        Profile::Step15,
+        Profile::Step15Vllm,
+    ] {
+        let Some(python) = ready_at(&profile.base(&root)) else {
+            continue;
+        };
+        if done
+            .iter()
+            .any(|seen: &PathBuf| same_interpreter(seen, &python))
+            || has_module(&python, "pypinyin")
+        {
+            done.push(python);
+            continue;
+        }
+        progress("Adding the Mandarin lyric reader for singing synthesis…");
+        let uv = find_uv(&root, &mut progress)?;
+        let mut install = Command::new(uv);
+        isolate(&mut install);
+        #[cfg(target_os = "macos")]
+        crate::fetch::mac_proxy::installer(&mut install);
+        install
+            .args(["pip", "install", "--python"])
+            .arg(&python)
+            .arg(SINGING_PACKAGE);
+        run(&mut install, &mut progress)?;
+        done.push(python);
+    }
+    Ok(())
+}
+
+/// Whether singing synthesis was prepared, so the service need not check again.
+pub fn singing_ready() -> bool {
+    singing_marker(&root()).is_file()
+}
+
+fn has_module(python: &Path, name: &str) -> bool {
+    let mut check = Command::new(python);
+    quiet_console(&mut check);
+    isolate(&mut check);
+    check
+        .args([
+            "-I",
+            "-c",
+            &format!(
+                "import importlib.util, sys; sys.exit(importlib.util.find_spec({name:?}) is None)"
+            ),
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
 fn backend_check(extras: &[&str]) -> String {
     let mut packages = Vec::new();
     if extras.contains(&"mlx") {
@@ -1037,7 +1151,7 @@ fn backend_check(extras: &[&str]) -> String {
     if extras.contains(&"step15") {
         packages.extend(["torch", "diffusers"]);
     }
-    if extras.contains(&"step10") {
+    if extras.contains(&"step10") || extras.contains(&SINGING) {
         packages.push("pypinyin");
     }
     if extras.contains(&"yue2") {
@@ -1172,6 +1286,20 @@ mod tests {
         assert!(!at_least("0.13", UV_VERSION));
         let lock = include_str!("../../../../uv.lock");
         assert!(lock.lines().any(|line| line == "revision = 5"));
+    }
+
+    #[test]
+    fn singing_adds_the_lyric_reader_pyproject_names() {
+        assert!(backend_check(&[SINGING]).contains("pypinyin"));
+        assert!(!backend_check(&["audiocpp"]).contains("pypinyin"));
+        let pyproject = include_str!("../../../../pyproject.toml");
+        assert!(pyproject.contains(&format!("singing = [\"{SINGING_PACKAGE}\"]")));
+        // Not a base dependency: only installs with the singing model get it.
+        let base = pyproject
+            .split("[project.optional-dependencies]")
+            .next()
+            .unwrap();
+        assert!(!base.contains("pypinyin"));
     }
 
     #[test]

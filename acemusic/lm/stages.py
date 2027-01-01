@@ -5,6 +5,7 @@ stage; ``LMStages.run`` drives the stages, keeps the resumable token cursor and 
 """
 
 import json
+import os
 from pathlib import Path
 from queue import Queue
 import re
@@ -17,7 +18,7 @@ from . import contract
 from ..host.encoding import utf8_streams
 from ..host.loading import WarmupTimer, model_load, report_model_loads
 from ..host.logging_setup import configure, get_logger
-from ..options import SAMPLING_DEFAULTS
+from ..options import SAMPLING_DEFAULTS, score_metas
 from ..host.triton_debug import install as install_triton_debug
 
 log = get_logger("lm")
@@ -55,6 +56,39 @@ class Cancel:
             self.path.touch()
 
 
+class _HoldEvent:
+    """Thread-safe flag supporting both ``wait`` and polling-free ``wait_clear``."""
+
+    def __init__(self):
+        self._cond = Condition()
+        self._flag = False
+
+    def is_set(self) -> bool:
+        return self._flag
+
+    def set(self):
+        with self._cond:
+            self._flag = True
+            self._cond.notify_all()
+
+    def clear(self):
+        with self._cond:
+            self._flag = False
+            self._cond.notify_all()
+
+    def wait(self, timeout=None) -> bool:
+        with self._cond:
+            if not self._flag:
+                self._cond.wait_for(lambda: self._flag, timeout=timeout)
+            return self._flag
+
+    def wait_clear(self, timeout=None) -> bool:
+        with self._cond:
+            if self._flag:
+                self._cond.wait_for(lambda: not self._flag, timeout=timeout)
+            return not self._flag
+
+
 class Controls:
     """Pause, resume and cancel messages from the coordinator, applied as they arrive.
 
@@ -64,7 +98,7 @@ class Controls:
     """
 
     def __init__(self):
-        self.hold = Event()
+        self.hold = _HoldEvent()
         self.lock = Lock()
         self.cancels = {}
         self.early = set()
@@ -221,6 +255,26 @@ def given_plan_prefix(text, given):
             cut = min(later) if later else text.index("</think>")
         return text[:cut] + f"{key}: {given[key]}\n"
     return None
+
+
+SCORE_FIELDS = ("bpm", "keyscale", "timesignature")
+
+
+def plan_following_score(plan, score, given):
+    """The plan with the tempo, key and metre its score states, where the request gave none.
+
+    The model writes the plan before the score, and when it chooses these values itself the
+    two can disagree (issue #188): a plan in 2 over a score in 4/4, or 176 BPM over Q:1/4=86.
+    The music tokens are written after both, the DiT reads the plan's values and the score is
+    what is exported, so the score's header decides. A value the request gave stays, since it
+    was already written into the plan. Returns None when nothing changes.
+    """
+    written = contract.parse_cot_metadata(plan)
+    followed = plan
+    for key, value in score_metas(score).items():
+        if key in SCORE_FIELDS and key not in given and str(written.get(key)) != str(value):
+            followed = contract.replace_cot_field(followed, key, str(value))
+    return None if followed == plan else followed
 
 
 def completed_metadata(text, parse):
@@ -414,9 +468,30 @@ class LMStages:
             later_user = contract.prepare_user_prompt(o["plan_caption"], o["lyrics"])
         later_chat = contract.build_chat_prompt(later_user + f"\n\n# Reference\nnone\nuse_abc: {str(o['abc']).lower()}")
         # Recompute on resume as well: older sessions stored the planner's estimate as a limit.
+        # duration is the length the plan aims for, not a cut: the song ends when the model ends it,
+        # so the lyrics are never cut off. Only max_duration (or 600 s) stops it.
         maximum = o.get("max_duration") or contract.MAX_DURATION_SECONDS
-        state["music_limit"] = contract.code_generation_budget(o.get("duration") or maximum)
+        state["music_limit"] = contract.code_generation_budget(maximum)
         state["music_id_range"] = [self.first, self.last]
+        target = state.get("retake_plan_duration")
+        if target is not None and state["stage"] == "music":
+            old_plan = state["plan"]
+            old_duration = contract.inferred_duration_seconds(contract.parse_cot_metadata(old_plan), units_per_second=1)
+            if target != old_duration:
+                # Preserve the original chat, including any edited caption and legacy formatting.
+                original_prefix = self.decode(state["prefix"])
+                if original_prefix.count(old_plan) != 1:
+                    raise ValueError("Retake: cannot locate original plan in decoded prefix")
+                new_plan = contract.replace_cot_duration(old_plan, target, units_per_second=1)
+                new_prefix = original_prefix.replace(old_plan, new_plan, 1)
+                new_ids = self.encode(new_prefix)
+                if self.decode(new_ids) != new_prefix:
+                    raise ValueError("Retake: prefix roundtrip mismatch")
+                state.update(plan=new_plan, metadata=contract.parse_cot_metadata(new_plan), prefix=new_ids)
+                # Keep the existing DiT condition for continuity with the retained audio.
+                emit("plan", text=new_plan)
+                emit("metadata", metadata=state["metadata"])
+            state.pop("retake_plan_duration")
         if "abc_cut" in state:
             # Keep original model IDs. An ABC boundary may fall inside a text token.
             cut = state.pop("abc_cut")
@@ -711,6 +786,13 @@ class LMStages:
                     state["abc"] = score.removesuffix("</abc>")
                     state["abc_prompt_ids"] = state["prefix"]
                     state["abc_tokens"] = state["ids"]
+                    followed = plan_following_score(state["plan"], state["abc"], given)
+                    if followed is not None:
+                        meta = contract.parse_cot_metadata(followed)
+                        condition = {**state["condition"], **{key: meta.get(key) for key in SCORE_FIELDS}}
+                        state.update(plan=followed, metadata=meta, condition=condition)
+                        # The DiT condition prepared from the first plan is encoded again.
+                        emit("metadata", metadata=meta, condition=condition, source="score")
                     if not o["music"]:
                         break
                     state.update(
@@ -800,6 +882,8 @@ def serve(load, checkpoint: Path, *, backend: str, apc: bool = False):
                     traceback.print_exc()
                     emit("error", message=str(error))
                 emit("group_end")
+                if getattr(model, "dead", False) is True:
+                    break
                 continue
             try:
                 # The target and speculative drafter share one inference operation.
@@ -809,5 +893,20 @@ def serve(load, checkpoint: Path, *, backend: str, apc: bool = False):
             except Exception as error:
                 traceback.print_exc()
                 emit("error", message=str(error))
+            if getattr(model, "dead", False) is True:
+                break
     finally:
-        model.close()
+        # Read before closing: closing the engine marks it as errored too, and an ordinary
+        # shutdown must not look like a dead engine.
+        dead = getattr(model, "dead", False) is True
+        try:
+            model.close()
+        finally:
+            if dead:
+                # The engine's process has died, so every later job would fail too. The worker
+                # ends after reporting the error: its parent sees the stream close and starts a
+                # new worker for the next song instead of sending it to this one. os._exit, as
+                # threads the dead engine left behind could keep an ordinary exit waiting.
+                log.error("the language model engine stopped; the worker exits")
+                output.flush()
+                os._exit(1)

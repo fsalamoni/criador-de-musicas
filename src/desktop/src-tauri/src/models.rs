@@ -136,6 +136,17 @@ fn wanted(request: &Request) -> Result<Wanted> {
 /// A failure as the page shows it: `kind` picks the page's own words, `message` is the
 /// detail under them.
 pub fn failure(error: &anyhow::Error) -> Value {
+    // Preparing an environment runs uv. Its own words say what went wrong, and the page has
+    // no other place that shows them.
+    if let Some(command) = error.downcast_ref::<acemusic::runtime::CommandFailed>() {
+        let shown = command.output.len().saturating_sub(20);
+        let mut message = command.output[shown..].join("\n");
+        if !message.is_empty() {
+            message.push('\n');
+        }
+        message.push_str(&format!("({})", command.status));
+        return json!({"kind": "setup", "source": null, "message": message});
+    }
     let (kind, endpoint) = if let Some(refused) = error.downcast_ref::<fetch::Refused>() {
         let kind = if refused.token {
             "forbidden"
@@ -159,17 +170,46 @@ pub fn failure(error: &anyhow::Error) -> Value {
     json!({"kind": kind, "source": source, "message": format!("{error:#}")})
 }
 
+/// Keep a failed command's output beside service.log, so it can still be sent after the
+/// page has moved on. The page shows the error whether or not this can be written.
+fn save_output(error: &anyhow::Error) {
+    if let Some(command) = error.downcast_ref::<acemusic::runtime::CommandFailed>() {
+        let path = acemusic::settings::path().with_file_name("setup.log");
+        let _ = path.parent().map(std::fs::create_dir_all);
+        let text = format!("{}\n({})\n", command.output.join("\n"), command.status);
+        let _ = std::fs::write(path, text);
+    }
+}
+
 impl Wanted {
     // Download-only tools do not need a generation engine. A mixed selection
     // shares one engine, even when its weights live in different repositories.
     fn engine(&self) -> Result<Option<acemusic::audio_install::Asset>> {
-        if self.reuse_engine
-            || (self.audio.is_empty() && !self.packages.iter().any(|p| p.launchable()))
-        {
+        let packages = self
+            .packages
+            .iter()
+            .map(|p| (p.launchable(), p.uses_engine()));
+        if !engine_wanted(self.audio.is_empty(), self.reuse_engine, packages) {
             return Ok(None);
         }
         crate::audio_engine::pending()
     }
+}
+
+/// Whether a selection needs the pinned audio.cpp engine: `packages` are (launchable,
+/// uses the engine). Reusing the saved generation model's engine covers only generation:
+/// track tools run in the pinned build, so selecting one always checks for it.
+fn engine_wanted(
+    no_audio: bool,
+    reuse: bool,
+    packages: impl Iterator<Item = (bool, bool)>,
+) -> bool {
+    let (mut generation, mut tools) = (false, false);
+    for (launchable, uses_engine) in packages {
+        generation |= launchable;
+        tools |= uses_engine && !launchable;
+    }
+    tools || (!reuse && (!no_audio || generation))
 }
 
 /// What a download would fetch, without fetching it.
@@ -297,6 +337,13 @@ impl Downloads {
                 for package in &wanted.packages {
                     package.install(token.clone(), &downloads.cancel, &mut progress)?;
                 }
+                if wanted.audio.iter().any(|model| model.sings())
+                    || wanted.packages.iter().any(|package| package.sings())
+                {
+                    acemusic::runtime::add_singing(|line| {
+                        downloads.status.lock().unwrap().installing = Some(line.to_owned());
+                    })?;
+                }
                 wanted.extra.setup(
                     &wanted.root,
                     token,
@@ -312,7 +359,10 @@ impl Downloads {
             match result {
                 Ok(()) => status.done = true,
                 Err(error) if error.is::<fetch::Cancelled>() => status.stopped = true,
-                Err(error) => status.error = Some(failure(&error)),
+                Err(error) => {
+                    save_output(&error);
+                    status.error = Some(failure(&error));
+                }
             }
         });
     }
@@ -327,8 +377,42 @@ impl Downloads {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_failed_setup_command_reports_its_last_lines() {
+        let error = anyhow::Error::new(acemusic::runtime::CommandFailed {
+            status: "exit code: 1".into(),
+            output: (0..30).map(|n| format!("line {n}")).collect(),
+        })
+        .context("Prepare YuE2");
+        let shown = failure(&error);
+        assert_eq!(shown["kind"], "setup");
+        let message = shown["message"].as_str().unwrap();
+        assert!(message.starts_with("line 10\n"), "{message}");
+        assert!(message.ends_with("line 29\n(exit code: 1)"), "{message}");
+        // Every other failure keeps its kind.
+        assert_eq!(failure(&anyhow::anyhow!("disk full"))["kind"], "other");
+    }
+
     // Run the test binary under Contents/MacOS with a disposable HOME and
     // the built app's Resources. No model weights or live service required.
+    #[test]
+    fn studio_tools_alone_still_install_the_engine() {
+        let tool = (false, true);
+        let generation = (true, true);
+        let download_only = (false, false);
+        // Only Studio tools, even with a saved generation model whose engine is reused.
+        assert!(engine_wanted(true, false, [tool].into_iter()));
+        assert!(engine_wanted(true, true, [tool].into_iter()));
+        assert!(engine_wanted(true, true, [generation, tool].into_iter()));
+        // Generation models keep the reuse rule; download-only packages need no engine.
+        assert!(engine_wanted(true, false, [generation].into_iter()));
+        assert!(!engine_wanted(true, true, [generation].into_iter()));
+        assert!(!engine_wanted(true, false, [download_only].into_iter()));
+        assert!(engine_wanted(false, false, std::iter::empty()));
+        assert!(!engine_wanted(false, true, std::iter::empty()));
+        assert!(!engine_wanted(true, false, std::iter::empty()));
+    }
+
     #[test]
     #[ignore = "requires a thin macOS bundle and an empty temporary HOME"]
     fn thin_bundle_installs_only_for_generation() {

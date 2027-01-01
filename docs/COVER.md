@@ -12,7 +12,7 @@ Drag a library song into **Reference song** and describe the arrangement you wan
 
 A cover keeps a song's melody and chords and changes everything else: style, instruments, voice, lyrics. The model plans the new song from your description, then follows a musical score you give it instead of writing its own, and writes the music from there. The score's tempo, key and metre go into the plan.
 
-**On the page**: upload the song with **Upload audio** in the library (or pick a song you made), open it and press **Cover**. An uploaded song takes its title, lyrics and description (comment) from the file's tags when it has them; otherwise they stay empty, and you can write them in the song view. The first time, the page shows how to install SheetSage2 (below) and asks for its folder; **Check** runs it once to confirm. SheetSage2 then turns the song into a score, which is kept with the song and opens in the score panel, where you can play and edit it. A song this model made with a score uses its own. Then drag the song from the library onto **Reference song** in Create (its lyrics fill an empty lyrics field), write a description, and press **Generate**: the cover follows the score and is as long as the song.
+**On the page**: upload the song with **Upload audio** in the library (or pick a song you made), open it and press **Cover**. An uploaded song takes its title, lyrics and description (comment) from the file's tags when it has them; otherwise they stay empty, and you can write them in the song view. The first time, the page shows how to install SheetSage2 (below) and asks for its folder; **Check** runs it once to confirm. SheetSage2 then turns the song into a score, which is kept with the song and opens in the score panel, where you can play and edit it. A song this model made with a score uses its own. Then drag the song from the library onto **Reference song** in Create (its lyrics fill an empty lyrics field), write a description, and press **Generate**: the cover follows the score and is as long as the song. A song is transcribed once: dragging it in again, or generating again, reuses its score, and the reference stays when the page is reloaded. A score from elsewhere can be pasted with **Paste ABC** on **Reference song**, or dropped there as an `.abc` file.
 
 The rest of this section does the same from the command line.
 
@@ -20,12 +20,14 @@ The rest of this section does the same from the command line.
 
 ```sh
 mkdir sheetsage2 && cd sheetsage2
-hf download m-a-p/SheetSage2 --local-dir SheetSage2
-hf download m-a-p/MERT-v2-FullSong --local-dir MERT-v2-FullSong
+hf download m-a-p/SheetSage2 --revision fc5537d158e6045d5f45b3410c831fce638ca4c1 --local-dir SheetSage2
+hf download m-a-p/MERT-v2-FullSong --revision ef3b0e441d17b9f6ecd3b031d8d6d2d8f25fc683 --local-dir MERT-v2-FullSong
 python3.11 -m venv .venv
 .venv/bin/pip install torch==2.8.0 torchaudio==2.8.0 -r SheetSage2/requirements.txt
 .venv/bin/python SheetSage2/infer.py song.mp3 --output cover-score
 ```
+
+Both downloads name a revision. SheetSage2 checks the SHA-256 of MERT-v2's code and weights against the revision its `config.json` names (`base_model_revision`) and refuses any other with "MERT-v2 parent integrity check failed"; MERT-v2's main branch has moved on since (`modeling_mert2.py` changed on 2026-12-20). `acemusic sheetsage2 FOLDER` reports an encoder of another revision and the command that replaces it. They are the revisions `acemusic setup --sheetsage2` installs (`acemusic/data/addons.json`).
 
 On Windows the same steps are `py -3.11 -m venv .venv`, `.venv\Scripts\pip install ...` and `.venv\Scripts\python SheetSage2\infer.py ...`.
 
