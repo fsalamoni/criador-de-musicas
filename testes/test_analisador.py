@@ -72,8 +72,23 @@ def test_tempo_informado_vence_a_deteccao(musica):
 
 def test_letra():
     letra = "[Verso]\nEu vou\nNão sei\n[Refrão]\nDespedida, amor\nDespedida, amor"
-    assert motor.medir_letra(letra, "Despedida") == {"repetidas": 0.5, "titulo": 2}
+    assert motor.medir_letra(letra, "Despedida") == {
+        "repetidas": 0.5, "titulo": 2, "gancho": {"frase": "Despedida, amor", "vezes": 2}}
     assert motor.medir_letra("só uma linha", "x") is None
+
+
+def test_volume_no_spotify():
+    assert motor.volume_no_spotify(-9, 0) == -14  # alta: abaixa
+    assert motor.volume_no_spotify(-20, -5) == -16  # exemplo da página do Spotify
+    assert motor.volume_no_spotify(-17, 0.3) == -17  # sem folga de pico, fica baixa
+
+
+def test_resumo_e_prontidao(musica):
+    r = motor.analisar(musica, instrumental=True)
+    assert r["resumo"]["nota_possivel"] > r["nota"]
+    assert r["resumo"]["risco"].startswith(r["correcoes"][0]["nome"])
+    assert {p["nome"]: p["ok"] for p in r["prontidao"]}["Duração"] is True  # 2:08
+    assert r["melhores_30"][1] - r["melhores_30"][0] == 30
 
 
 def test_envio_guarda_e_reabre(cliente, musica):

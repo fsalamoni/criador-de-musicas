@@ -312,7 +312,57 @@ def medir_letra(letra, titulo):
     nome = simplificar(titulo)
     corpo = " ".join(linhas)
     vezes = len(re.findall(rf"\b{re.escape(nome)}\b", corpo)) if nome else None
-    return {"repetidas": repetidas, "titulo": vezes}
+    gancho = max(linhas, key=linhas.count)
+    original = next(s.strip() for s in sem_marcas.splitlines() if simplificar(s) == gancho)
+    return {
+        "repetidas": repetidas,
+        "titulo": vezes,
+        "gancho": {"frase": original, "vezes": linhas.count(gancho)} if linhas.count(gancho) > 1 else None,
+    }
+
+
+# ---------- leitura do relatório ----------
+
+
+def volume_no_spotify(lufs, pico):
+    """Volume em que o Spotify toca a música: abaixa o que passa de -14 LUFS e só aumenta
+    o que está baixo até o pico chegar a -1 dBTP.
+    https://support.spotify.com/artists/article/loudness-normalization/
+    """
+    ganho = -14 - lufs
+    if ganho > 0:
+        ganho = min(ganho, max(-1 - pico, 0))
+    return lufs + ganho
+
+
+def prontidao(lufs, pico, duracao, refrao):
+    toca = volume_no_spotify(lufs, pico)
+    if lufs > -14:
+        volume = f"{numero(lufs)} LUFS. O Spotify abaixa para -14."
+    elif toca < -14.5:
+        volume = f"{numero(lufs)} LUFS. Os picos impedem o Spotify de aumentar até -14: ela toca a {numero(toca)}, mais baixa que as outras."
+    else:
+        volume = f"{numero(lufs)} LUFS. Toca no volume padrão do Spotify."
+    itens = [
+        ("Volume", -15 <= lufs <= -8, volume),
+        ("Duração", 120 <= duracao <= 240, f"{tempo(duracao)}. A faixa comum de lançamento fica entre 2:00 e 4:00."),
+        ("Refrão cedo", refrao is not None and refrao <= 30,
+         "Não achei o refrão." if refrao is None else f"Primeiro refrão em {tempo(refrao)}. A referência é até 0:30."),
+    ]
+    return [{"nome": n, "ok": bool(ok), "texto": t} for n, ok, t in itens]
+
+
+def resumir(medidas, correcoes, nota):
+    """Ponto forte, maior risco e primeira providência, tirados das próprias medidas."""
+    fortes = [x for x in medidas if x["bloco"] != "tecnica" and x["valor"] >= 0.7]
+    forte = max(fortes, key=lambda x: x["peso"] * x["valor"], default=None)
+    risco = correcoes[0] if correcoes else None
+    return {
+        "forte": forte and f"{forte['nome']}: {forte['mostra']}.",
+        "risco": risco and f"{risco['nome']}: {risco['mostra']}. A referência é {risco['ideal']}.",
+        "fazer": risco and risco["dica"],
+        "nota_possivel": round(nota + risco["ganho"]) if risco else None,
+    }
 
 
 # ---------- nota ----------
@@ -451,8 +501,13 @@ def avaliar(m, letra=None, titulo="", instrumental=False, refroes_em=None, voz_e
             if a > entrada and b < duracao - 15:
                 atencao.append({"em": a, "ate": b, "texto": f"Cerca de {b - a:.0f} s sem voz clara. Trecho longo assim convida a pular: encurte ou ponha um gancho."})
 
+    trecho_30 = achar_trecho(volume, voz, refroes, duracao, janela_s=30)[0]
     return {
-        "versao": 1,
+        "versao": 2,
+        "resumo": resumir(lista, correcoes, nota),
+        "prontidao": prontidao(lufs, pico, duracao, refroes[0] if refroes else None),
+        "gancho": letra["gancho"] if letra and not instrumental else None,
+        "melhores_30": [trecho_30, min(trecho_30 + 30, duracao)],
         "nota": nota,
         "peso_avaliado": peso_total,
         "blocos": blocos,

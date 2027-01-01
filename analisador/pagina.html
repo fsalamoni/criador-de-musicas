@@ -64,6 +64,10 @@ textarea { resize: vertical; min-height: 96px }
 .legenda { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; font-size: 14px }
 .legenda span::before { content: ""; display: inline-block; width: 14px; height: 10px; margin-right: 7px; background: var(--cor) }
 audio { width: 100%; margin-top: 14px; height: 40px }
+.leitura { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 10px 20px; max-width: 78ch }
+.leitura dt { font: 600 17px/1.5 var(--titulo) } .leitura dd { margin: 0; overflow-wrap: anywhere }
+.ouvir { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-top: 14px }
+#prontidao .falta { color: var(--alerta) }
 .corrigir { display: flex; flex-wrap: wrap; gap: 12px; align-items: end }
 .corrigir label { width: 130px } .corrigir .largo { width: 260px }
 .blocos { display: grid; gap: 14px; margin-top: 14px }
@@ -89,6 +93,7 @@ summary { cursor: pointer; font: 600 20px/1.3 var(--titulo) }
   .bloco { grid-template-columns: 1fr 90px } .bloco .barra { grid-column: 1 / -1; grid-row: 2 }
   .correcoes li { grid-template-columns: 70px 1fr } .correcoes li > button { grid-column: 2; justify-self: start }
   .cabeca .numero { font-size: 72px }
+  .leitura { grid-template-columns: 1fr; gap: 0 } .leitura dd { margin-bottom: 12px }
 }
 @media print { #filme audio, .corrigir, header button, .correcoes button { display: none } body { background: #fff } #filme { print-color-adjust: exact } }
 </style>
@@ -129,6 +134,12 @@ summary { cursor: pointer; font: 600 20px/1.3 var(--titulo) }
       <div><h2 id="titulo" tabindex="-1"></h2><p id="resumo"></p><p class="apoio" id="ressalva"></p></div>
     </div>
 
+    <section id="leitura" hidden>
+      <h2>Em resumo</h2>
+      <dl class="leitura" id="resumo-itens" style="margin-top:14px"></dl>
+      <div class="ouvir" id="ouvir"></div>
+    </section>
+
     <section id="filme" aria-label="Linha do tempo da música">
       <svg id="curva" viewBox="0 0 1000 190" preserveAspectRatio="none" role="img"></svg>
       <div class="escala" id="escala"></div>
@@ -148,6 +159,7 @@ summary { cursor: pointer; font: 600 20px/1.3 var(--titulo) }
     </form>
 
     <section><h2>O que corrigir primeiro</h2><ol class="correcoes" id="correcoes"></ol></section>
+    <section id="pronta" hidden><h2 id="pronta-titulo"></h2><dl class="leitura" id="prontidao" style="margin-top:14px"></dl></section>
     <section><h2>Nota por bloco</h2><div class="blocos" id="blocos"></div></section>
 
     <section>
@@ -230,7 +242,8 @@ $("#ajuste").onsubmit = e => {
   analisar(dados, $("#refazer"), $("#erro-ajuste"));
 };
 
-function tocar(s) { const t = $("#tocador"); if (t.hidden) return; t.currentTime = s; t.play(); }
+let parar = null;
+function tocar(s, ate = null) { const t = $("#tocador"); if (t.hidden) return; parar = ate; t.currentTime = s; t.play(); }
 
 function desenhar(r) {
   const svg = $("#curva"), ns = "http://www.w3.org/2000/svg", x = s => s / r.duracao * 1000;
@@ -252,7 +265,8 @@ function desenhar(r) {
   r.atencao.forEach(a => peca("rect", { x: x(a.em), y: 182, width: x(a.ate - a.em), height: 6, fill: "#ff9a63" }, a.texto));
   if (r.entrada_voz > 5) peca("rect", { x: 0, y: 182, width: x(r.entrada_voz), height: 6, fill: "#ff9a63" }, "Introdução antes da voz");
   const agulha = peca("line", { x1: 0, x2: 0, y1: 0, y2: 190, stroke: "#fff", "stroke-width": 1.5, "vector-effect": "non-scaling-stroke" });
-  $("#tocador").ontimeupdate = e => { const p = x(e.target.currentTime); agulha.setAttribute("x1", p); agulha.setAttribute("x2", p); };
+  $("#tocador").ontimeupdate = e => { if (parar && e.target.currentTime >= parar) { parar = null; e.target.pause(); }
+    const p = x(e.target.currentTime); agulha.setAttribute("x1", p); agulha.setAttribute("x2", p); };
   svg.onclick = e => { const q = svg.getBoundingClientRect(); tocar((e.clientX - q.left) / q.width * r.duracao); };
   $("#escala").replaceChildren(...[0, .25, .5, .75, 1].map(p => novo("span", tempo(r.duracao * p))));
 }
@@ -271,6 +285,24 @@ function mostrar(r, doHistorico) {
   $("#resumo").textContent = [r.genero, tempo(r.duracao), `${r.bpm} BPM`, r.tom].filter(Boolean).join(", ");
   $("#ressalva").textContent = `A nota mede se a música tem características comuns em hits. Não é chance de virar hit. Ainda falta comparar com o gênero, então ela usa ${r.peso_avaliado} dos 100 pontos.`;
   desenhar(r);
+
+  const definir = (lista, pares) => lista.replaceChildren(...pares.flatMap(([nome, texto, classe]) => [novo("dt", nome), novo("dd", texto, classe)]));
+  $("#leitura").hidden = $("#pronta").hidden = !r.resumo;  // relatórios da versão 1 não têm estes campos
+  if (r.resumo) {
+    definir($("#resumo-itens"), [
+      ["Mais forte", r.resumo.forte ?? "Nenhuma medida musical chegou perto da referência."],
+      ["Maior risco", r.resumo.risco ?? "Nada importante nas medidas atuais."],
+      ...(r.resumo.fazer ? [["Faça primeiro", `${r.resumo.fazer} Resolver só isso levaria a nota a cerca de ${r.resumo.nota_possivel}.`]] : []),
+      ...(r.gancho ? [["Frase que gruda", `“${r.gancho.frase}”, a linha mais repetida da letra (${r.gancho.vezes} vezes).`]] : []),
+      ["Melhores 30 segundos", `De ${tempo(r.melhores_30[0])} a ${tempo(r.melhores_30[1])}.`],
+    ]);
+    $("#ouvir").hidden = !arquivo;
+    $("#ouvir").replaceChildren(...[["Ouvir os 30 primeiros segundos", 0], ["Ouvir os melhores 30 segundos", r.melhores_30[0]]].map(([texto, s]) => {
+      const b = novo("button", texto, "discreto"); b.type = "button"; b.onclick = () => tocar(s, s + 30); return b;
+    }));
+    $("#pronta-titulo").textContent = `Gravação pronta para lançar: ${r.prontidao.filter(p => p.ok).length} de ${r.prontidao.length}`;
+    definir($("#prontidao"), r.prontidao.map(p => [`${p.nome}: ${p.ok ? "pronto" : "falta"}`, p.texto, p.ok ? "" : "falta"]));
+  }
 
   const ajuste = $("#ajuste");
   ajuste.voz_em.defaultValue = ajuste.voz_em.value = r.entrada_voz == null ? "" : tempo(r.entrada_voz);

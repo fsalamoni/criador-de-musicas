@@ -3,3 +3,5 @@ __pycache__/
 .pytest_cache/
 .python/
 uv.exe
+.python/
+uv.exe

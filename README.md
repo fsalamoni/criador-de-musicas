@@ -27,6 +27,8 @@ Não precisa de placa de vídeo. MP3, WAV, FLAC e OGG funcionam direto; M4A prec
 
 Enquanto o bloco de gênero não tem base, a nota usa os outros 80 pontos e é convertida para 100. Os pesos e limites são uma proposta inicial, ainda não testada contra hits brasileiros. Cada medida do relatório diz se a referência vem de estudo, norma, convenção do mercado ou estimativa nossa. As fontes estão no [documento da pesquisa](https://claude.ai/artifact/Wu8aLdXouUtx1zjwRwbYwK).
 
+Antes dos blocos, o relatório traz um resumo (ponto forte, maior risco, o que fazer primeiro), os melhores 30 segundos, a frase mais repetida da letra e três checagens de gravação: volume, duração e refrão cedo. Nada disso muda a nota.
+
 ### Limites conhecidos
 
 - A entrada da voz e os refrões são estimados. Confira ouvindo e corrija na própria página.
