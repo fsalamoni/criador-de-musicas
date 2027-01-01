@@ -250,6 +250,19 @@ def achar_refroes(melodia, timbre, voz, desde=0.0, janela_s=12, antes_s=8, dista
     return dois[2] if dois[1] > 0.45 else []
 
 
+def encostar_na_virada(timbre, tempos):
+    """Leva cada tempo à maior troca de timbre dos 4 s seguintes: a IA costuma marcar 2 a 3 s antes."""
+    timbre = (timbre - timbre.mean(axis=1, keepdims=True)) / (timbre.std(axis=1, keepdims=True) + 1e-9)
+    n = round(4 / GRADE)
+
+    def troca(i):  # 4 s depois contra 4 s antes
+        if i < n or i + n > timbre.shape[1]:
+            return 0.0
+        return float(np.linalg.norm(timbre[:, i : i + n].mean(axis=1) - timbre[:, i - n : i].mean(axis=1)))
+
+    return [max(range(round(t / GRADE), round(t / GRADE) + n + 1), key=troca) * GRADE for t in tempos]
+
+
 def achar_trecho(volume, voz, refroes, duracao, janela_s=15):
     """Melhor janela de 15 s para vídeo curto: cantada, forte, começando em uma virada."""
     n = int(janela_s / GRADE)

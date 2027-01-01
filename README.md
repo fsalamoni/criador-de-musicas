@@ -14,6 +14,18 @@ O navegador abre em `http://127.0.0.1:8770`. Para encerrar, feche a janela preta
 
 Não precisa de placa de vídeo. MP3, WAV, FLAC e OGG funcionam direto; M4A precisa do FFmpeg instalado. Os relatórios ficam em `Analisador de hits`, na sua pasta de usuário. O áudio não é guardado.
 
+### Ouvir com a IA (opcional)
+
+Se o [MOSS-Music](https://github.com/OpenMOSS/MOSS-Music) estiver instalado no computador, o relatório ganha o botão **Ouvir com a IA**. Ela divide a música em partes, marca os refrões e, quando não há letra, escreve uma. Com a letra, o relatório mostra a frase que gruda. A nota é recalculada, e o relatório diz o que veio da IA. O que você corrigiu à mão sempre vale mais. Nada sai do computador.
+
+- Precisa de uma placa NVIDIA com uns 12 GB de memória livres e leva alguns minutos por música.
+- O Raio-X procura a pasta `IA que ouve` ao lado da pasta dele, ou a que estiver na variável `ANALISADOR_IA`. Dentro dela ficam `.venv` (o Python da IA), `MOSS-Music` (o código) e `pesos` (o modelo). O Raio-X não instala nem baixa nada disso.
+- Se o ACE Music estiver aberto e parado, ele é pausado e religado no fim, mesmo se der erro ou se você fechar o Raio-X no meio. Se estiver gerando uma música, a IA não começa.
+
+### Sugestões e prompt para o ACE Music Pro online
+
+O Raio-X não cria música. Ele aponta mudanças na letra (abrir com o refrão, repeti-lo no fim, cantar o título, encurtar versos compridos) e monta os campos Title, Style e Lyrics para colar no modo Custom do [acemusic.ai](https://acemusic.ai/create/). As sugestões saem de regras sobre as medidas e a sua letra: nenhum verso novo é inventado. Instrumentos e tipo de voz ficam para você completar.
+
 ## Como a nota é feita
 
 | Bloco | Peso | O que mede |
@@ -36,15 +48,18 @@ Antes dos blocos, o relatório traz um resumo (ponto forte, maior risco, o que f
 - O relatório mostra até 3 refrões. Com só 2 na música, o começo marcado costuma cair antes do certo.
 - O tom aparece como estimativa quando duas opções empatam. Maior e menor com as mesmas notas ainda podem se confundir.
 - Sem letra colada, o sistema usa a que estiver dentro do MP3 e avisa no relatório.
+- A IA também erra: os tempos podem sair uns 3 segundos fora, e a letra pode ter palavras trocadas.
 
 ## Desenvolvimento
 
-`uv run pytest` roda os testes (uns 20 segundos, sem rede). `analisador/motor.py` mede e dá a nota, `servidor.py` é a API local e `pagina.html` é a tela.
+`uv run pytest` roda os testes (uns 40 segundos, sem rede nem placa de vídeo). `analisador/motor.py` mede e dá a nota, `servidor.py` é a API local e `pagina.html` é a tela. `sugestoes.py` faz as sugestões de letra e o prompt. `ia.py` pausa o ACE Music e chama a IA, que roda em `ia_modelo.py` com o Python dela; os testes usam uma IA de mentira.
 
 ## Plataforma anterior
 
 O criador de músicas sobre o ACE Music está parado, não apagado. A última versão, com o estúdio de faixas e o guia da plataforma, está no [histórico](https://github.com/fsalamoni/criador-de-musicas/tree/eb9f764).
 
 ## Licenças
+
+O MOSS-Music, que é opcional e não vem junto, é publicado com a licença Apache 2.0.
 
 O detector de voz `analisador/voz.onnx` é o [Silero VAD](https://github.com/snakers4/silero-vad), licença MIT, com o texto em `analisador/voz.LICENSE`. As bibliotecas usadas permitem uso comercial.
