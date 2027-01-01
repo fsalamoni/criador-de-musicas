@@ -41,7 +41,7 @@ Antes dos blocos, o relatório traz um resumo (ponto forte, maior risco, o que f
 
 ## Plataforma anterior
 
-O criador de músicas sobre o ACE Music está parado, não apagado. O código está no [histórico](https://github.com/fsalamoni/criador-de-musicas/tree/9ceb015), e o estúdio de faixas está no [PR 2](https://github.com/fsalamoni/criador-de-musicas/pull/2).
+O criador de músicas sobre o ACE Music está parado, não apagado. A última versão, com o estúdio de faixas e o guia da plataforma, está no [histórico](https://github.com/fsalamoni/criador-de-musicas/tree/eb9f764).
 
 ## Licenças
 
