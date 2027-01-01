@@ -1,11 +1,17 @@
 """Testes sem rede: uma música sintética com refrão em posição conhecida."""
 
+import json
+import os
+import subprocess
+import sys
+import time
+
 import numpy as np
 import pytest
 import soundfile
 from fastapi.testclient import TestClient
 
-from analisador import motor, servidor
+from analisador import ia, motor, servidor
 
 SR = 22050
 
@@ -194,3 +200,145 @@ def test_recusas(cliente, tmp_path):
     assert tempo_ruim.status_code == 422
     assert cliente.get("/api/analises/..%2Fsegredo").status_code == 404
     assert cliente.get("/", headers={"host": "site-malicioso.com"}).status_code == 400
+
+
+# ---------- IA de mentira: nada aqui usa a placa nem o ACE Music de verdade ----------
+
+PARTES = "[0.00s-30.00s] intro1\n[20.00s-22.00s] (chorus1): fora de ordem\n[30.00s-45.00s] (chorus1): x\n[45.00s-56.00s] Refrão 2\n[56.00s-85.50s] verse1\n[85.50s-112.00s] chorus3\n[112.00s-128.00s] outro1"
+LETRA = "[00:01.00 - 00:04.00] Teste, amor\n[00:04.00 - 00:04.00] Não sei\nAqui está a letra:\n[00:05] Teste, amor\n[00:07] Vou embora"
+
+ACE_FALSO = """
+import json, pathlib, sys
+arquivo = pathlib.Path(__file__).with_suffix(".txt")
+estado = arquivo.read_text().split()
+if sys.argv[1] == "estado":
+    print(json.dumps({"running": estado[-1] != "desligado", "busy": estado[-1] == "gerando", "generating": []}))
+else:
+    arquivo.write_text(" ".join([*estado, sys.argv[1]]))
+"""
+
+
+@pytest.fixture
+def ia_falsa(tmp_path, monkeypatch):
+    """Devolve (preparar(codigo_do_modelo, estado_do_ace), arquivo com o que aconteceu com o ACE)."""
+    ace, diario, modelo = tmp_path / "ace.py", tmp_path / "ace.txt", tmp_path / "modelo.py"
+    ace.write_text(ACE_FALSO)
+    chamar = lambda *a: [sys.executable, str(ace), *a]
+
+    def preparar(codigo, estado="ligado"):
+        modelo.write_text("import json, os, sys, time\ndizer = lambda **r: print(json.dumps(r), flush=True)\n" + codigo, encoding="utf-8")
+        diario.write_text(estado)
+
+    monkeypatch.setattr(ia, "PASTA", tmp_path)
+    monkeypatch.setattr(ia, "instalada", lambda: True)
+    monkeypatch.setattr(ia, "comando", lambda som, cortes: [sys.executable, "-X", "utf8", str(modelo), str(som), json.dumps(cortes)])
+    monkeypatch.setattr(ia, "comandos_do_ace", lambda: {"estado": chamar("estado"), "pausar": chamar("desligado"), "religar": [["nao-existe"], chamar("ligado")]})
+    return preparar, diario
+
+
+def pedir_ia(cliente, musica, **dados):
+    """Envia, espera a IA terminar e devolve a situação final."""
+    with musica.open("rb") as f:
+        resposta = cliente.post("/api/analises", files={"arquivo": ("Teste.wav", f)}, data={"com_ia": "true"} | dados)
+    assert resposta.status_code == 202, resposta.text
+    for _ in range(200):
+        s = cliente.get("/api/ia").json()
+        if s["estado"] != "ouvindo":
+            return s
+        time.sleep(0.1)
+    raise AssertionError("a IA não terminou")
+
+
+RESPONDER = f"print('aviso solto')\ndizer(partes={PARTES!r})\nassert os.path.getsize(sys.argv[1]) > 1000\n[dizer(letra={LETRA!r}) for _ in json.loads(sys.argv[2])[1:]]\n"
+
+
+def test_ia_vira_sugestao_e_a_mao_vale_mais(cliente, musica, ia_falsa):
+    preparar, diario = ia_falsa
+    preparar(RESPONDER)
+    s = pedir_ia(cliente, musica)
+    assert s["estado"] == "pronto" and s["aviso"] is None, s
+    r = cliente.get(f"/api/analises/{s['id']}").json()
+    assert r["refroes"] == pytest.approx([32, 88], abs=1.5) and r["refroes_da_ia"] and not r["refroes_informados"]  # 30 e 85,5 na virada
+    assert [p["nome"] for p in r["ia"]["partes"]] == ["Intro", "Refrão", "Verso", "Refrão", "Final"]
+    assert r["letra_da_ia"] and r["gancho"]["frase"] == "Teste, amor"
+    assert diario.read_text() == "ligado desligado ligado"
+
+    def refazer(**dados):
+        with musica.open("rb") as f:
+            return cliente.post("/api/analises", files={"arquivo": ("Teste.wav", f)}, data={"ia_de": r["id"]} | dados).json()
+
+    de_novo = refazer(voz_em="0:10")  # recalcular não perde o que a IA ouviu
+    assert de_novo["refroes"] == r["refroes"] and de_novo["letra_da_ia"] and de_novo["ia"] == r["ia"]
+    a_mao = refazer(refroes_em="0:40, 1:30", letra="Minha\nPrópria\nLetra\nAqui")
+    assert a_mao["refroes"] == [40, 90] and a_mao["refroes_informados"] and not a_mao["refroes_da_ia"]
+    assert a_mao["letra"].startswith("Minha") and not a_mao["letra_da_ia"]
+
+
+def test_ia_nao_escreve_letra_que_ja_existe(cliente, musica, ia_falsa):
+    ia_falsa[0](RESPONDER + "assert sys.argv[2] == '[]'")
+    s = pedir_ia(cliente, musica, letra="Minha\nPrópria\nLetra\nAqui", refroes_em="0:40, 1:30")
+    r = cliente.get(f"/api/analises/{s['id']}").json()
+    assert s["aviso"] is None and r["refroes"] == [40, 90] and not r["letra_da_ia"]
+
+
+@pytest.mark.parametrize("codigo, estado, depois, mensagem", [
+    (RESPONDER, "gerando", "gerando", "gerando uma música"),  # recusa sem encostar no ACE Music
+    ("raise MemoryError", "ligado", "ligado desligado ligado", "parou com erro"),
+    ("dizer(partes='Não consigo dividir.')", "ligado", "ligado desligado ligado", "não deu para usar"),
+    ("dizer(partes='x')", "desligado", "desligado", "não deu para usar"),  # estava desligado: continua
+])
+def test_ia_que_falha_nao_muda_nada(cliente, musica, ia_falsa, codigo, estado, depois, mensagem):
+    preparar, diario = ia_falsa
+    preparar(codigo, estado)
+    s = pedir_ia(cliente, musica)
+    assert s["estado"] == "erro" and mensagem in s["erro"]
+    assert diario.read_text() == depois and cliente.get("/api/analises").json() == []
+    assert servidor.ia_ocupada.acquire(blocking=False)  # dá para tentar de novo
+    servidor.ia_ocupada.release()
+
+
+def test_ia_que_para_no_meio_da_letra(cliente, musica, ia_falsa):
+    ia_falsa[0](f"dizer(partes={PARTES!r})\ndizer(letra={LETRA!r})\nsys.exit(1)")
+    s = pedir_ia(cliente, musica)
+    r = cliente.get(f"/api/analises/{s['id']}").json()
+    assert "não terminou a letra" in s["aviso"] and r["refroes_da_ia"] and r["letra"] == ""
+
+
+def test_raio_x_fechado_no_meio_religa_o_ace(tmp_path, ia_falsa):
+    preparar, diario = ia_falsa
+    preparar("open(sys.argv[1] + '.pid', 'w').write(str(os.getpid()))\ntime.sleep(60)")
+    som, pid = tmp_path / "som.wav", tmp_path / "som.wav.pid"
+    som.write_bytes(b"x")
+    ordem = {"modelo": ia.comando(som, []), "som": str(som), "ace": ia.comandos_do_ace(), "limite_s": 60, "log": str(tmp_path / "log")}
+    vigia = subprocess.Popen([sys.executable, ia.__file__, json.dumps(ordem)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    while not (pid.exists() and pid.read_text()):
+        assert vigia.poll() is None
+        time.sleep(0.05)
+    vigia.stdout.close()  # o Raio-X sumiu: nem lê nem escreve mais
+    vigia.stdin.close()
+    vigia.wait(30)
+    assert diario.read_text() == "ligado desligado ligado" and not som.exists()
+    if os.name == "nt":
+        assert pid.read_text() not in subprocess.run(["tasklist", "/FI", f"PID eq {pid.read_text()}"], capture_output=True, text=True).stdout
+    else:
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(pid.read_text()), 0)
+
+
+def test_partes_e_letra_da_ia():
+    assert ia.ler_partes("[00:00 - 00:30] Intro: guitarra\n[00:30 - 01:00] pré-refrão: sobe\n[01:00 - 01:40] refrão: tudo", 100) == [
+        {"nome": "Intro", "em": 0, "ate": 30}, {"nome": "Pré-refrão", "em": 30, "ate": 60}, {"nome": "Refrão", "em": 60, "ate": 100}]
+    assert ia.ler_partes("[00:00 - 00:10] Intro\n[00:10 - 00:20] verso\n[00:20 - 00:30] refrão", 100) == []  # só um pedaço da música
+    assert ia.ler_letra(["[00:01] Ná nananá\n" * 40 + "[01:00] inventado", "[01:02] Volta"]).splitlines() == ["Ná nananá"] * 8 + ["Volta"]
+    voz = [1.0] * 400
+    voz[126] = voz[127] = voz[128] = 0.0
+    assert ia.cortes_da_letra(voz, 0.5) == pytest.approx([0, 63.5, 123.5, 200])
+    assert ia.cortes_da_letra([1.0] * 100, 0.5) == [0, 50]
+
+
+def test_ia_recusa_outro_site_e_quem_nao_tem(cliente, musica, monkeypatch):
+    monkeypatch.setattr(ia, "instalada", lambda: False)
+    enviar = lambda **h: cliente.post("/api/analises", files={"arquivo": ("a.wav", b"x")}, data={"com_ia": "true"}, headers=h)
+    assert cliente.get("/api/ia").json()["instalada"] is False
+    assert enviar().status_code == 422 and "instalada" in enviar().json()["detail"]
+    assert enviar(**{"sec-fetch-site": "cross-site"}).status_code == 403

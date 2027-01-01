@@ -158,6 +158,12 @@ summary { cursor: pointer; font: 600 20px/1.3 var(--titulo) }
       <p class="erro" id="erro-ajuste" role="alert"></p>
     </form>
 
+    <div class="corrigir" id="ia" hidden>
+      <button class="principal" type="button" id="ouvir-ia">Ouvir com a IA</button>
+      <p class="apoio" id="ia-apoio" aria-live="polite"></p>
+      <p class="erro" id="erro-ia" role="alert"></p>
+    </div>
+
     <section><h2>O que corrigir primeiro</h2><ol class="correcoes" id="correcoes"></ol></section>
     <section id="pronta" hidden><h2 id="pronta-titulo"></h2><dl class="leitura" id="prontidao" style="margin-top:14px"></dl></section>
     <section><h2>Nota por bloco</h2><div class="blocos" id="blocos"></div></section>
@@ -169,6 +175,10 @@ summary { cursor: pointer; font: 600 20px/1.3 var(--titulo) }
       <p id="preparo" aria-live="polite"></p>
     </section>
 
+    <details id="letra-ia" hidden><summary>Letra que a IA ouviu</summary>
+      <p class="apoio">Ela pode ter palavras erradas. Para corrigir, copie, analise a música de novo e cole a letra certa.</p>
+      <p style="white-space:pre-line"></p>
+    </details>
     <details><summary>Todas as medidas</summary>
       <p class="apoio">"Estudo" e "norma" têm fonte publicada. "Convenção" é prática do mercado. "Aproximada" é uma estimativa nossa a partir do som.</p>
       <div class="rolagem"><table><thead><tr><th>Medida</th><th>Sua música</th><th>Referência</th><th>Base</th><th>Nota</th></tr></thead><tbody id="medidas"></tbody></table></div>
@@ -227,21 +237,43 @@ async function analisar(dados, botao, erro) {
   } catch (e) { erro.textContent = e.message; }
   botao.disabled = false; botao.textContent = rotulo;
 }
+const AVISO_IA = "A IA instalada neste computador marca as partes e os refrões e, se faltar, escreve a letra. Leva uns minutos, usa a placa de vídeo e pausa o ACE Music enquanto ouve.";
+let temIA = false;
+pedir("/api/ia").then(s => { temIA = s.instalada; if (atual) $("#ia").hidden = !temIA || !arquivo; }).catch(() => {});
+$("#ouvir-ia").onclick = async () => {
+  const pedido = atual, botoes = [$("#ouvir-ia"), $("#refazer")], dados = dadosDoAjuste();
+  dados.delete("ia_de"); dados.set("com_ia", "true"); dados.set("arquivo", arquivo);
+  botoes.forEach(b => b.disabled = true); $("#erro-ia").textContent = "";
+  $("#ia-apoio").textContent = "Medindo a música…";
+  try {
+    let s = await pedir("/api/analises", { method: "POST", body: dados });
+    while (s.estado === "ouvindo") {
+      $("#ia-apoio").textContent = `${s.passo}… Pode levar alguns minutos.`;
+      await new Promise(r => setTimeout(r, 2000));
+      s = await pedir("/api/ia");
+    }
+    if (s.estado !== "pronto") throw Error(s.erro);
+    if (atual === pedido) { mostrar(await pedir(`/api/analises/${s.id}`)); $("#erro-ia").textContent = s.aviso ?? ""; }  // se a pessoa saiu, fica no histórico
+  } catch (e) { $("#erro-ia").textContent = e.message; }
+  $("#ia-apoio").textContent = AVISO_IA;
+  botoes.forEach(b => b.disabled = false);
+};
 $("#ficha").onsubmit = e => {
   e.preventDefault();
   if (!arquivo) { $("#erro").textContent = "Escolha a música primeiro."; return; }
   analisar(new FormData(e.target), $("#analisar"), $("#erro"));
 };
-$("#ajuste").onsubmit = e => {
-  e.preventDefault();
-  const dados = new FormData(e.target);
+function dadosDoAjuste() {
+  const ajuste = $("#ajuste"), dados = new FormData(ajuste);
   for (const campo of ["titulo", "genero", "letra", "instrumental"]) dados.set(campo, atual[campo]);
-  if (atual.letra_do_arquivo) dados.delete("letra");  // o servidor lê de novo e continua dizendo de onde veio
+  if (atual.letra_do_arquivo || atual.letra_da_ia) dados.delete("letra");  // o servidor pega de novo e continua dizendo de onde veio
+  if (atual.ia) dados.set("ia_de", atual.id);
   // só manda o que a pessoa mudou, para não fixar uma estimativa como se fosse correção
-  if (!atual.voz_informada && dados.get("voz_em") === e.target.voz_em.defaultValue) dados.delete("voz_em");
-  if (!atual.refroes_informados && dados.get("refroes_em") === e.target.refroes_em.defaultValue) dados.delete("refroes_em");
-  analisar(dados, $("#refazer"), $("#erro-ajuste"));
-};
+  if (!atual.voz_informada && dados.get("voz_em") === ajuste.voz_em.defaultValue) dados.delete("voz_em");
+  if (!atual.refroes_informados && dados.get("refroes_em") === ajuste.refroes_em.defaultValue) dados.delete("refroes_em");
+  return dados;
+}
+$("#ajuste").onsubmit = e => { e.preventDefault(); analisar(dadosDoAjuste(), $("#refazer"), $("#erro-ajuste")); };
 
 let parar = null;
 function tocar(s, ate = null) { const t = $("#tocador"); if (t.hidden) return; parar = ate; t.currentTime = s; t.play(); }
@@ -281,10 +313,11 @@ function mostrar(r, doHistorico) {
   som.hidden = !arquivo;
   if (arquivo) som.src = enderecoDoSom; else som.removeAttribute("src");
 
+  const daIA = r.refroes_da_ia && r.letra_da_ia ? "Os refrões e a letra vieram" : r.refroes_da_ia ? "Os tempos dos refrões vieram" : r.letra_da_ia ? "Os versos da letra vieram" : "";
   $("#nota").replaceChildren(String(r.nota), novo("small", "/100"));
   $("#titulo").textContent = r.titulo;
   $("#resumo").textContent = [r.genero, tempo(r.duracao), `${r.bpm} BPM`, r.tom_estimado ? `${r.tom} (estimativa)` : r.tom].filter(Boolean).join(", ");
-  $("#ressalva").textContent = `A nota mede se a música tem características comuns em hits. Não é chance de virar hit. Ainda falta comparar com o gênero, então ela usa ${r.peso_avaliado} dos 100 pontos.${r.letra_do_arquivo ? " A letra usada veio de dentro do arquivo." : ""}`;
+  $("#ressalva").textContent = `A nota mede se a música tem características comuns em hits. Não é chance de virar hit. Ainda falta comparar com o gênero, então ela usa ${r.peso_avaliado} dos 100 pontos.${r.letra_do_arquivo ? " A letra usada veio de dentro do arquivo." : ""}${daIA ? ` ${daIA} da IA do seu computador e podem ter erros.` : ""}`;
   desenhar(r);
 
   const definir = (lista, pares) => lista.replaceChildren(...pares.flatMap(([nome, texto, classe]) => [novo("dt", nome), novo("dd", texto, classe)]));
@@ -296,6 +329,7 @@ function mostrar(r, doHistorico) {
       ...(r.resumo.fazer ? [["Faça primeiro", `${r.resumo.fazer} Resolver só isso levaria a nota a cerca de ${r.resumo.nota_possivel}.`]] : []),
       ...(r.gancho ? [["Frase que gruda", `“${r.gancho.frase}”, a linha mais repetida da letra (${r.gancho.vezes} vezes).`]] : []),
       ["Melhores 30 segundos", `De ${tempo(r.melhores_30[0])} a ${tempo(r.melhores_30[1])}.`],
+      ...(r.ia ? [["Partes, pela IA", r.ia.partes.map(p => `${p.nome} ${tempo(p.em)}`).join(", ") + "."]] : []),
     ]);
     $("#ouvir").hidden = !arquivo;
     $("#ouvir").replaceChildren(...[["Ouvir os 30 primeiros segundos", 0], ["Ouvir os melhores 30 segundos", r.melhores_30[0]]].map(([texto, s]) => {
@@ -312,7 +346,11 @@ function mostrar(r, doHistorico) {
   $("#refazer").hidden = !arquivo;
   $("#ajuste-apoio").textContent = arquivo ? "O sistema estima esses tempos e pode errar. Confira ouvindo e corrija, separando os refrões por vírgula."
     : "Este relatório veio do histórico. Para corrigir os tempos, envie a música de novo.";
-  $("#erro-ajuste").textContent = "";
+  $("#erro-ajuste").textContent = $("#erro-ia").textContent = "";
+  $("#ia").hidden = !temIA || !arquivo;
+  $("#ia-apoio").textContent = AVISO_IA;
+  $("#letra-ia").hidden = !r.letra_da_ia;
+  $("#letra-ia p:last-child").textContent = r.letra_da_ia ? r.letra : "";
 
   const itens = r.correcoes.map(c => {
     const li = novo("li"), corpo = novo("div");
