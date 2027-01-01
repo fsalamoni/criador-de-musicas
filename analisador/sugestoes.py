@@ -1,6 +1,7 @@
 """Sugestões para a letra e o prompt para copiar no ACE Music Pro online. Não gera música.
 
-Tudo sai das medidas e da própria letra, por regra: nenhum verso novo é inventado.
+Tudo sai das medidas e da própria letra, por regra. Versos novos só vêm da IA de letras (`versos.py`),
+e aqui eles são apenas conferidos.
 """
 
 import re
@@ -99,6 +100,22 @@ def silabas(linha):
 
 def eh_refrao(nome):
     return re.match(r"(Final )?Chorus", nome) is not None
+
+
+def conferir_versos(da_ia, letra, manter=()):
+    """Junta aos versos de `manter` os da IA que dá para trocar: o antigo existe na letra e o novo é novidade."""
+    linhas = {simplificar(x): x for _, bloco in reversed(dividir(letra)) for x in reversed(bloco)}
+    prontos = [v for v in manter if simplificar(v["verso"]) in linhas]
+    trocados = {simplificar(v["verso"]) for v in prontos}
+    usados = {simplificar(v["novo"]) for v in prontos} | set(linhas)
+    for item in da_ia:
+        antigo, novo = simplificar(item["verso"]), " ".join(item["novo"].split())
+        if antigo not in linhas or antigo in trocados or not simplificar(novo) or simplificar(novo) in usados or len(novo) > 200 or "[" in novo:
+            continue
+        trocados.add(antigo)
+        usados.add(simplificar(novo))
+        prontos.append({"verso": linhas[antigo], "novo": novo, "motivo": " ".join(item["motivo"].split())[:300], "aceito": False})
+    return prontos
 
 
 def sugerir(relatorio):

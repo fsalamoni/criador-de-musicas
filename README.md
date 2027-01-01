@@ -24,7 +24,14 @@ Se o [MOSS-Music](https://github.com/OpenMOSS/MOSS-Music) estiver instalado no c
 
 ### Sugestões e prompt para o ACE Music Pro online
 
-O Raio-X não cria música. Ele aponta mudanças na letra (abrir com o refrão, repeti-lo no fim, cantar o título, encurtar versos compridos) e monta os campos Title, Style e Lyrics para colar no modo Custom do [acemusic.ai](https://acemusic.ai/create/). As sugestões saem de regras sobre as medidas e a sua letra: nenhum verso novo é inventado. Instrumentos e tipo de voz ficam para você completar.
+O Raio-X não cria música. Ele aponta mudanças na letra (abrir com o refrão, repeti-lo no fim, cantar o título, encurtar versos compridos) e monta os campos Title, Style e Lyrics para colar no modo Custom do [acemusic.ai](https://acemusic.ai/create/). Essas sugestões saem de regras sobre as medidas e a sua letra, sem inventar versos. Instrumentos e tipo de voz ficam para você completar.
+
+### Versos novos, pela IA (opcional)
+
+Com uma IA de letras instalada, o relatório ganha **Pedir versos à IA**. Ela aponta de 3 a 5 versos e propõe outra versão de cada um. Você marca os que quer, e só esses entram na letra do prompt. A sua letra e a nota não mudam. Ela erra: confira se o sentido continua o mesmo.
+
+- O Raio-X procura a pasta `IA de letras` ao lado da pasta dele, ou a que estiver na variável `ANALISADOR_VERSOS`. Dentro dela ficam o [llama.cpp](https://github.com/ggml-org/llama.cpp) (`llama-server`) e um modelo `.gguf`. Testado com o [Gemma 4 12B](https://huggingface.co/google/gemma-4-12B-it-qat-q4_0-gguf), que ocupa uns 8,5 GB da placa.
+- Roda no seu computador. A letra não sai dele.
 
 ## Como a nota é feita
 
@@ -52,7 +59,7 @@ Antes dos blocos, o relatório traz um resumo (ponto forte, maior risco, o que f
 
 ## Desenvolvimento
 
-`uv run pytest` roda os testes (uns 40 segundos, sem rede nem placa de vídeo). `analisador/motor.py` mede e dá a nota, `servidor.py` é a API local e `pagina.html` é a tela. `sugestoes.py` faz as sugestões de letra e o prompt. `ia.py` pausa o ACE Music e chama a IA, que roda em `ia_modelo.py` com o Python dela; os testes usam uma IA de mentira.
+`uv run pytest` roda os testes (uns 40 segundos, sem rede nem placa de vídeo). `analisador/motor.py` mede e dá a nota, `servidor.py` é a API local e `pagina.html` é a tela. `sugestoes.py` faz as sugestões de letra e o prompt. `ia.py` pausa o ACE Music e chama a IA, que roda em `ia_modelo.py` com o Python dela. `versos.py` pede os versos ao llama.cpp. Os testes usam IAs de mentira.
 
 ## Plataforma anterior
 
@@ -60,6 +67,6 @@ O criador de músicas sobre o ACE Music está parado, não apagado. A última ve
 
 ## Licenças
 
-O MOSS-Music, que é opcional e não vem junto, é publicado com a licença Apache 2.0.
+O MOSS-Music, que é opcional e não vem junto, é publicado com a licença Apache 2.0. O mesmo vale para o Gemma 4. O llama.cpp usa a licença MIT.
 
 O detector de voz `analisador/voz.onnx` é o [Silero VAD](https://github.com/snakers4/silero-vad), licença MIT, com o texto em `analisador/voz.LICENSE`. As bibliotecas usadas permitem uso comercial.

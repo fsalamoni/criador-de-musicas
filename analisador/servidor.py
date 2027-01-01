@@ -17,20 +17,22 @@ from typing import Annotated
 
 import librosa
 import soundfile
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import ia, motor, sugestoes
+from . import ia, motor, sugestoes, versos
 
 PASTA = Path(os.environ.get("ANALISADOR_PASTA", Path.home() / "Analisador de hits"))
 LIMITE = 200 * 1024 * 1024
+OCUPADA = "A IA já está trabalhando em uma música. Espere terminar."
 
 app = FastAPI(title="Analisador de potencial de hit", docs_url=None, redoc_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 uma_por_vez = threading.Lock()  # ponytail: uma análise por vez; fila quando houver vários usuários
 ia_ocupada = threading.Lock()
-escuta = {"estado": None}  # a última vez que a IA ouviu: "ouvindo", "pronto" ou "erro"
+trocar_versos = threading.Lock()
+escuta = {"estado": None}  # a última vez que uma IA trabalhou: "ouvindo", "pronto" ou "erro"
 
 
 @app.middleware("http")
@@ -65,6 +67,15 @@ def caminho_do_relatorio(codigo):
     return caminho
 
 
+def ler_relatorio(codigo):
+    return json.loads(caminho_do_relatorio(codigo).read_text(encoding="utf-8"))
+
+
+def guardar(relatorio):
+    PASTA.mkdir(parents=True, exist_ok=True)
+    (PASTA / f"{relatorio['id']}.json").write_text(json.dumps(relatorio, ensure_ascii=False), encoding="utf-8")
+
+
 @app.get("/")
 def pagina():
     return FileResponse(Path(__file__).with_name("pagina.html"), headers={"Cache-Control": "no-cache"})
@@ -84,17 +95,18 @@ def criar(
 ):
     """Analisa e devolve o relatório. Com `com_ia`, responde logo e a IA segue ouvindo: ver `/api/ia`.
 
-    `ia_de` é o relatório de onde reaproveitar o que a IA já ouviu, para recalcular sem ouvir de novo.
+    `ia_de` é o relatório de onde reaproveitar o que as IAs já fizeram, para recalcular sem pedir de novo.
     """
     voz = segundos(voz_em)
     refroes = [segundos(t) for t in re.split(r"[,;\s]+", refroes_em) if t]
     titulo = titulo.strip() or sem_numero_da_faixa(Path(arquivo.filename or "Sem título").stem)
     dados = {"titulo": titulo, "genero": genero.strip(), "letra": letra, "instrumental": instrumental}
-    ouvido = json.loads(caminho_do_relatorio(ia_de).read_text(encoding="utf-8")).get("ia") if ia_de else None
+    antigo = ler_relatorio(ia_de) if ia_de else {}
+    dados["versos"] = antigo.get("versos") or []
     if com_ia and not ia.instalada():
         raise HTTPException(422, "A IA não está instalada neste computador.")
     if com_ia and not ia_ocupada.acquire(blocking=False):
-        raise HTTPException(409, "A IA já está ouvindo uma música. Espere terminar.")
+        raise HTTPException(409, OCUPADA)
     try:
         with tempfile.TemporaryDirectory() as pasta:
             caminho = Path(pasta) / "musica"
@@ -108,7 +120,7 @@ def criar(
             except motor.ErroDeAudio as erro:
                 raise HTTPException(422, str(erro)) from None
         if not com_ia:
-            return relatar(medidas, dados, voz, refroes, ouvido)
+            return relatar(medidas, dados, voz, refroes, antigo.get("ia"))
         escuta.clear()
         escuta.update(estado="ouvindo", passo="Preparando")
         threading.Thread(target=ouvir_com_ia, args=(audio, sr, medidas, dados, voz, refroes), daemon=True).start()
@@ -144,8 +156,8 @@ def relatar(medidas, dados, voz, refroes, ouvido=None):
         "quando": datetime.now().astimezone().isoformat(timespec="seconds"),
     }
     relatorio["sugestoes"] = sugestoes.sugerir(relatorio)
-    PASTA.mkdir(parents=True, exist_ok=True)
-    (PASTA / f"{relatorio['id']}.json").write_text(json.dumps(relatorio, ensure_ascii=False), encoding="utf-8")
+    relatorio["versos"] = sugestoes.conferir_versos([], letra, dados["versos"])
+    guardar(relatorio)
     return relatorio
 
 
@@ -177,9 +189,61 @@ def ouvir_com_ia(audio, sr, medidas, dados, voz, refroes):
         ia_ocupada.release()
 
 
+@app.post("/api/analises/{codigo}/versos", status_code=202)
+def pedir_versos(codigo: str):
+    """Responde logo; a IA segue escrevendo: ver `/api/ia`. Os versos aceitos ficam, os outros dão lugar aos novos."""
+    relatorio = ler_relatorio(codigo)
+    if not relatorio.get("sugestoes") or relatorio["instrumental"] or not relatorio["letra"].strip():
+        raise HTTPException(422, "Este relatório não tem letra. Analise de novo com a letra colada.")
+    if not versos.instalada():
+        raise HTTPException(422, "A IA de versos não está instalada neste computador.")
+    if not ia_ocupada.acquire(blocking=False):
+        raise HTTPException(409, OCUPADA)
+    escuta.clear()
+    escuta.update(estado="ouvindo", passo="Preparando")
+    threading.Thread(target=escrever_versos, args=(codigo, relatorio["letra"]), daemon=True).start()
+    return escuta
+
+
+def escrever_versos(codigo, letra):
+    try:
+        with tempfile.TemporaryDirectory() as pasta:
+            entrada = Path(pasta) / "letra.txt"
+            entrada.write_text(letra, encoding="utf-8")
+            resposta, erro = ia.chamar(versos.comando(entrada), entrada, versos.PASTA / "raio-x.log", lambda passo: escuta.update(passo=passo))
+        if "versos" not in resposta:
+            raise ia.ErroDaIA(" ".join(filter(None, [erro or "A IA parou sem responder.", resposta["aviso"]])))
+        with trocar_versos:
+            relatorio = ler_relatorio(codigo)
+            aceitos = [v for v in relatorio.get("versos") or [] if v["aceito"]]
+            relatorio["versos"] = sugestoes.conferir_versos(resposta["versos"], letra, aceitos)
+            guardar(relatorio)
+        if len(relatorio["versos"]) == len(aceitos):
+            resposta["aviso"] = " ".join(filter(None, ["A IA não trouxe nenhum verso que desse para usar. Peça de novo.", resposta["aviso"]]))
+        escuta.update(estado="pronto", id=codigo, aviso=resposta["aviso"])
+    except ia.ErroDaIA as erro:
+        escuta.update(estado="erro", erro=str(erro))
+    except Exception as erro:  # a página espera uma resposta: nunca deixar "ouvindo" para sempre
+        escuta.update(estado="erro", erro=f"A IA falhou: {erro}")
+    finally:
+        ia_ocupada.release()
+
+
+@app.put("/api/analises/{codigo}/versos")
+def escolher_verso(codigo: str, novo: Annotated[str, Body()], aceito: Annotated[bool, Body()]):
+    with trocar_versos:
+        relatorio = ler_relatorio(codigo)
+        verso = next((v for v in relatorio.get("versos") or [] if v["novo"] == novo), None)
+        if not verso:
+            raise HTTPException(404, "Este verso não está mais no relatório.")
+        verso["aceito"] = aceito
+        guardar(relatorio)
+    return verso
+
+
 @app.get("/api/ia")
 def situacao_da_ia():
-    return {"instalada": ia.instalada()} | escuta
+    return {"instalada": ia.instalada(), "versos": versos.instalada()} | escuta
 
 
 @app.get("/api/analises")
