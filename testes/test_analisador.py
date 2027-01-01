@@ -47,6 +47,89 @@ def test_acha_o_refrao_e_o_andamento(musica):
     assert 0 <= r["nota"] <= 100
 
 
+def partes(*planta):
+    """Curvas de melodia e timbre, 2 pontos por segundo: cada letra é uma parte diferente."""
+    sorteio = np.random.default_rng(0)
+    parte = {nome: (sorteio.random((12, 2 * s)), sorteio.normal(size=(12, 2 * s)) + 3 * sorteio.normal(size=(12, 1))) for nome, s in planta}
+    return [np.concatenate([parte[nome][i] for nome, _ in planta], axis=1) for i in (0, 1)]
+
+
+def test_refrao_curto_e_com_subida_de_tom():
+    """Refrões de 15 s em 45, 105 e 140 s, com pré-refrão igual antes dos dois primeiros."""
+    planta = [("a", 35), ("pre", 10), ("R", 15), ("b", 35), ("pre", 10), ("R", 15), ("ponte", 20), ("R", 15), ("fim", 15)]
+    melodia, timbre = partes(*planta)
+    voz = np.full(melodia.shape[1], 0.9)
+    assert motor.achar_refroes(melodia, timbre, voz) == pytest.approx([45, 105, 140], abs=3)
+    melodia[:, 280:310] = np.roll(melodia[:, 280:310], 2, axis=0)  # último refrão um tom acima
+    assert motor.achar_refroes(melodia, timbre, voz) == pytest.approx([45, 105, 140], abs=3)
+
+
+def test_sem_repeticao_nao_inventa_refrao():
+    melodia, timbre = partes(*[(nome, 20) for nome in "abcdefgh"])
+    assert motor.achar_refroes(melodia, timbre, np.full(320, 0.9)) == []
+
+
+def test_voz_fraca_continua_mas_ruido_nao_vira_canto():
+    voz = np.full(100, 0.02)
+    voz[20:24], voz[24:50] = 0.7, 0.12  # começa clara e segue por baixo da banda
+    voz[70:80] = 0.12  # fraca do início ao fim: não conta
+    cantado = motor.firmar_voz(voz) > 0.3
+    assert cantado[20:49].all() and not cantado[:18].any() and not cantado[52:].any()
+
+
+@pytest.mark.parametrize("terca, tom", [(311.1, "Dó menor"), (329.6, "Dó maior")])
+def test_tom_com_guitarra_distorcida(terca, tom):
+    """O 5º harmônico do dó é um mi: não pode transformar dó menor em dó maior."""
+    t = np.arange(SR * 12) / SR
+    nota = lambda f, n: sum(np.sin(2 * np.pi * f * k * t) / k for k in range(1, n))
+    sexta, setima = (207.7, 233.1) if tom == "Dó menor" else (220.0, 246.9)
+    som = 2 * nota(130.8, 12) + nota(196.0, 12) + nota(terca, 4) + 0.5 * nota(sexta, 4) + 0.5 * nota(setima, 4) + 0.5 * nota(174.6, 4)
+    assert motor.tonalidade(som.astype(np.float32))[0] == tom
+
+
+def test_titulo_sem_numero_da_faixa():
+    limpar = servidor.sem_numero_da_faixa
+    for nome in ("12. Laura", "12.Laura", "03 - Laura", "03_Laura", "3) Laura"):
+        assert limpar(nome) == "Laura"
+    for nome in ("99 problemas", "24-7", "7.5 graus", "1 - 0", "1989", "100% você", "3-6-9 amor"):
+        assert limpar(nome) == nome
+
+
+def uslt(versao, codigo, texto):
+    zero = "\0".encode("utf-16-le" if codigo == 1 else "utf-8")
+    letra = texto.encode(("latin-1", "utf-16", "utf-16-be", "utf-8")[codigo])
+    quadro = bytes([codigo]) + b"por" + (b"\xff\xfe" if codigo == 1 else b"") + zero + letra
+    base = 7 if versao == 4 else 8
+    tamanho = lambda n, bits, k: bytes(n >> bits * i & (1 << bits) - 1 for i in reversed(range(k)))
+    if versao == 2:
+        corpo = b"ULT" + tamanho(len(quadro), 8, 3) + quadro
+    else:
+        corpo = b"TIT2" + tamanho(3, base, 4) + b"\0\0\0oi" + b"USLT" + tamanho(len(quadro), base, 4) + b"\0\0" + quadro
+    corpo += bytes(20)
+    return b"ID3" + bytes([versao, 0, 0]) + tamanho(len(corpo), 7, 4) + corpo
+
+
+@pytest.mark.parametrize("versao, codigo", [(2, 0), (3, 1), (3, 0), (4, 3)])
+def test_letra_dentro_do_mp3(tmp_path, versao, codigo):
+    letra = "[Refrão]\nAção e coração\n" * 12
+    arquivo = tmp_path / "a.mp3"
+    arquivo.write_bytes(uslt(versao, codigo, letra))
+    assert motor.letra_do_arquivo(arquivo) == letra.strip()
+    arquivo.write_bytes(uslt(versao, codigo, letra)[:60])  # cortado: não pode quebrar
+    motor.letra_do_arquivo(arquivo)
+    arquivo.write_bytes(b"RIFF1234WAVE")
+    assert motor.letra_do_arquivo(arquivo) == ""
+
+
+def test_letra_do_arquivo_so_entra_sem_letra_colada(cliente, musica, monkeypatch):
+    monkeypatch.setattr(motor, "letra_do_arquivo", lambda caminho: "Uma\nDuas\nTrês\nUma")
+    enviar = lambda **dados: cliente.post("/api/analises", files={"arquivo": ("01. Uma.wav", musica.open("rb"))}, data=dados).json()
+    r = enviar()
+    assert r["letra_do_arquivo"] is True and r["letra"].startswith("Uma") and r["titulo"] == "Uma"
+    r = enviar(letra="Minha\nPrópria\nLetra\nAqui")
+    assert r["letra_do_arquivo"] is False and r["letra"].startswith("Minha")
+
+
 def test_contas_da_nota_fecham(musica):
     r = motor.analisar(musica, instrumental=True)
     avaliados = [b for b in r["blocos"] if b["nota"] is not None]
