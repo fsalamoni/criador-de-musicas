@@ -464,8 +464,11 @@ def medida(bloco, nome, pontos, valor, mostra, ideal, evidencia, dica, em=None):
     }
 
 
-def avaliar(m, letra=None, titulo="", instrumental=False, refroes_em=None, voz_em=None):
-    """Transforma as medidas em relatório: nota, blocos, correções e linha do tempo."""
+def avaliar(m, letra=None, titulo="", instrumental=False, refroes_em=None, voz_em=None, comparar=None):
+    """Transforma as medidas em relatório: nota, blocos, correções e linha do tempo.
+
+    `comparar` recebe os números da música e devolve (medida do bloco "genero" ou None, tabela): ver `hits.py`.
+    """
     f = np.interp
     duracao, volume, voz = m["duracao"], m["volume"], m["voz"]
     entrada = None if instrumental else (voz_em if voz_em is not None else m["entrada_voz"])
@@ -476,7 +479,7 @@ def avaliar(m, letra=None, titulo="", instrumental=False, refroes_em=None, voz_e
         refroes = achar_refroes(m["melodia"], m["timbre"], canto, max((entrada or 0) - 2, 0))
         if refroes and entrada is not None:
             refroes[0] = max(refroes[0], entrada)
-    lista = []
+    lista, contraste = [], None
 
     if entrada is not None:
         lista.append(medida(
@@ -559,6 +562,16 @@ def avaliar(m, letra=None, titulo="", instrumental=False, refroes_em=None, voz_e
         "tecnica", "Som no celular", 2, f(m["fase"], [0, 0.4], [0, 1]), f"{m['fase'] * 100:.0f}% em fase", "40% ou mais", "convenção",
         "Parte do som some em caixas mono, como a do celular. Diminua os efeitos de abertura estéreo."))
 
+    numeros = {
+        "bpm": m["bpm"], "duracao": duracao, "entrada_voz": entrada, "primeiro_refrao": refroes[0] if refroes else None,
+        "refroes": len(refroes), "destaque": contraste, "forca5": forca5, "forca30": forca30, "firmeza": m["firmeza"],
+        "ataques_por_s": m["ataques_por_s"], "brilho": m["brilho"], "lufs": lufs,
+    }
+    numeros = {k: None if v is None else round(float(v), 3) for k, v in numeros.items()}
+    do_genero, comparacao = comparar(numeros) if comparar else (None, [])
+    if do_genero:
+        lista.append(do_genero)
+
     blocos = []
     for chave, (nome, peso) in BLOCOS.items():
         minhas = [x for x in lista if x["bloco"] == chave]
@@ -593,6 +606,8 @@ def avaliar(m, letra=None, titulo="", instrumental=False, refroes_em=None, voz_e
         "peso_avaliado": peso_total,
         "blocos": blocos,
         "medidas": lista,
+        "numeros": numeros,
+        "comparacao": comparacao,
         "correcoes": correcoes,
         "atencao": atencao,
         "duracao": round(duracao, 1),

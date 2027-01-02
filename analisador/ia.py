@@ -96,9 +96,9 @@ def ler_letra(texto):
 # ---------- lado do Raio-X ----------
 
 
-def chamar(modelo, entrada, log, avisar):
+def chamar(modelo, entrada, log, avisar, memoria_mb=0):
     """Roda o comando `modelo` pelo vigia. Devolve (o que ele respondeu, erro ou None); `entrada` é apagada no fim."""
-    ordem = {"modelo": modelo, "entrada": str(entrada), "ace": comandos_do_ace(), "limite_s": LIMITE_S, "log": str(log)}
+    ordem = {"modelo": modelo, "entrada": str(entrada), "ace": comandos_do_ace(), "limite_s": LIMITE_S, "log": str(log), "memoria_mb": memoria_mb}
     opcoes = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
     resposta, erro = {"aviso": None}, None
     with subprocess.Popen([sys.executable, __file__, json.dumps(ordem)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, **opcoes) as vigia:
@@ -115,7 +115,7 @@ def chamar(modelo, entrada, log, avisar):
 
 def ouvir(som, com_letra, avisar):
     """Devolve {"partes": texto, "letra": texto, "aviso": texto ou None}."""
-    resposta, erro = chamar(comando(som, com_letra), som, PASTA / "raio-x.log", avisar)
+    resposta, erro = chamar(comando(som, com_letra), som, PASTA / "raio-x.log", avisar, memoria_mb=11000)
     resposta = {"partes": "", "letra": ""} | resposta
     if not resposta["partes"]:
         raise ErroDaIA(" ".join(filter(None, [erro or "A IA parou sem responder.", resposta["aviso"]])))
@@ -170,7 +170,20 @@ def encerrar(processo):
     processo.wait()
 
 
+def memoria_livre():
+    """MB livres na placa NVIDIA com mais espaço; None se não der para saber."""
+    try:
+        saida = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"], capture_output=True, timeout=20, stdin=subprocess.DEVNULL).stdout
+        return max(map(int, saida.split()))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 def rodar_modelo(ordem, soltou):
+    livre = memoria_livre()
+    if livre is not None and livre < ordem.get("memoria_mb", 0):
+        return dizer(erro=f"A placa de vídeo tem {livre / 1024:.0f} GB livres, e a IA precisa de uns {ordem['memoria_mb'] / 1024:.0f} GB. "
+                          "Feche o programa que está usando a placa e tente de novo.")
     dizer(passo="Carregando a IA")
     with open(ordem["log"], "wb") as log:
         modelo = subprocess.Popen(ordem["modelo"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, start_new_session=True)

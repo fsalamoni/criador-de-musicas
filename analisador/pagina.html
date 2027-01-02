@@ -44,7 +44,10 @@ input[type=text], select, textarea { width: 100%; min-width: 0; background: var(
 textarea { resize: vertical; min-height: 96px }
 .marcar { display: flex; align-items: center; gap: 8px; font-weight: 400; font-size: 15px }
 .par { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
-#historico { grid-column: 1 / -1 }
+#historico, #base { grid-column: 1 / -1 }
+#base form { margin-top: 14px; max-width: 560px }
+#base ul { list-style: none; margin: 14px 0 0; padding: 0; columns: 2 320px; column-gap: 32px }
+#base li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 5px 0; break-inside: avoid; overflow-wrap: anywhere }
 #historico ul { list-style: none; margin: 10px 0 0; padding: 0 }
 #historico button { display: grid; grid-template-columns: 48px 1fr auto; gap: 12px; width: 100%; text-align: left; align-items: baseline; background: none;
   border: 0; border-top: 1px solid var(--linha); padding: 11px 4px }
@@ -132,6 +135,23 @@ summary { cursor: pointer; font: 600 20px/1.3 var(--titulo) }
       <button class="principal" id="analisar">Analisar música</button>
       <p class="apoio">O áudio não sai deste computador e não é guardado. Só o relatório fica salvo.</p>
     </form>
+    <details id="base">
+      <summary>Base de hits para comparar</summary>
+      <p class="apoio" style="margin-top:8px">Junte hits que você tem no computador. O Raio-X mede cada um e guarda só os números, nunca a música. Com <span id="base-minimo">10</span> ou mais do gênero, a comparação entra na nota das próximas análises. De 20 a 30 já dão uma faixa mais estável.</p>
+      <form id="base-ficha">
+        <label>Gênero da base
+          <select name="genero">
+            <option>Pop e rock nacional</option><option>Sertanejo</option><option>Pagode e samba</option><option>Funk</option><option>MPB</option>
+            <option>Forró e piseiro</option><option>Gospel</option><option>Rap e trap</option><option>Eletrônica</option>
+          </select>
+        </label>
+        <label>Músicas <input type="file" name="arquivos" multiple accept="audio/*,.mp3,.wav,.flac,.m4a,.ogg"></label>
+        <button class="principal" id="base-medir" style="justify-self:start">Medir e juntar à base</button>
+        <p id="base-situacao" aria-live="polite"></p>
+        <p class="erro" id="erro-base" role="alert" style="white-space:pre-line"></p>
+      </form>
+      <ul id="base-lista"></ul>
+    </details>
     <section id="historico" hidden><h2>Análises anteriores</h2><ul></ul></section>
   </section>
 
@@ -188,6 +208,12 @@ summary { cursor: pointer; font: 600 20px/1.3 var(--titulo) }
     </section>
     <section id="pronta" hidden><h2 id="pronta-titulo"></h2><dl class="leitura" id="prontidao" style="margin-top:14px"></dl></section>
     <section><h2>Nota por bloco</h2><div class="blocos" id="blocos"></div></section>
+
+    <section id="comparacao" hidden>
+      <h2>Ao lado dos hits</h2>
+      <p class="apoio" id="comparacao-apoio"></p>
+      <div class="rolagem"><table><thead><tr><th>Medida</th><th>Sua música</th><th>Metade dos hits fica de</th><th>Situação</th></tr></thead><tbody></tbody></table></div>
+    </section>
 
     <section>
       <h2>Preparo do lançamento</h2>
@@ -384,7 +410,7 @@ function mostrar(r, doHistorico) {
   $("#nota").replaceChildren(String(r.nota), novo("small", "/100"));
   $("#titulo").textContent = r.titulo;
   $("#resumo").textContent = [r.genero, tempo(r.duracao), `${r.bpm} BPM`, r.tom_estimado ? `${r.tom} (estimativa)` : r.tom].filter(Boolean).join(", ");
-  $("#ressalva").textContent = `A nota mede se a música tem características comuns em hits. Não é chance de virar hit. Ainda falta comparar com o gênero, então ela usa ${r.peso_avaliado} dos 100 pontos.${r.letra_do_arquivo ? " A letra usada veio de dentro do arquivo." : ""}${daIA ? ` ${daIA} da IA do seu computador e podem ter erros.` : ""}`;
+  $("#ressalva").textContent = `A nota mede se a música tem características comuns em hits. Não é chance de virar hit.${r.peso_avaliado < 100 ? ` Ainda falta comparar com o gênero, então ela usa ${r.peso_avaliado} dos 100 pontos.` : ` Foi comparada com ${r.base.hits} hits da sua base de ${r.base.genero}.`}${r.letra_do_arquivo ? " A letra usada veio de dentro do arquivo." : ""}${daIA ? ` ${daIA} da IA do seu computador e podem ter erros.` : ""}`;
   desenhar(r);
 
   const definir = (lista, pares) => lista.replaceChildren(...pares.flatMap(([nome, texto, classe]) => [novo("dt", nome), novo("dd", texto, classe)]));
@@ -462,9 +488,14 @@ function mostrar(r, doHistorico) {
     const d = novo("div", null, "bloco"), barra = novo("div", null, "barra"), i = novo("i", null, b.nota < 50 ? "baixo" : "");
     i.style.width = `${b.nota ?? 0}%`; barra.append(i);
     d.append(novo("span", `${b.nome} (peso ${b.peso})`), barra, novo("b", b.nota ?? "sem base"));
-    if (b.nota == null) d.append(novo("p", "Entra na próxima fase, quando houver uma base de hits brasileiros do gênero.", "apoio"));
+    if (b.nota == null) d.append(novo("p", !r.base?.genero ? "Informe o gênero na próxima análise para comparar com a sua base de hits." : `A sua base de ${r.base.genero} tem ${r.base.hits} de ${r.base.minimo} hits. Junte mais na tela inicial e analise de novo.`, "apoio"));
     return d;
   }));
+  $("#comparacao").hidden = !r.comparacao?.length;
+  if (r.comparacao?.length) {
+    $("#comparacao-apoio").textContent = `Comparação com ${r.base.hits} hits da sua base de ${r.base.genero}. Ficar fora da faixa não é erro: mostra onde a música foge do comum.`;
+    $("#comparacao tbody").replaceChildren(...r.comparacao.map(c => { const tr = novo("tr"); tr.append(...[c.nome, c.sua, c.hits, c.dentro ? "Na faixa" : "Fora da faixa"].map(v => novo("td", v))); return tr; }));
+  }
   $("#medidas").replaceChildren(...r.medidas.map(m => {
     const tr = novo("tr");
     tr.append(...[m.nome, m.mostra, m.ideal, m.evidencia, Math.round(m.valor * 100)].map(v => novo("td", v)));
@@ -489,6 +520,40 @@ async function historico() {
     li.append(b); return li;
   }));
 }
+
+async function verBase() {
+  const b = await pedir("/api/base").catch(() => null), genero = $("#base-ficha").genero.value;
+  if (!b) return;
+  const meus = b.hits.filter(h => h.genero === genero);
+  $("#base-minimo").textContent = b.minimo;
+  $("#base-situacao").textContent = `${genero}: ${meus.length} ${meus.length === 1 ? "hit medido" : "hits medidos"}. ${meus.length < b.minimo ? `Faltam ${b.minimo - meus.length} para começar a comparar.` : "A comparação já entra na nota."}`;
+  $("#base-lista").replaceChildren(...meus.map(h => {
+    const li = novo("li"), t = novo("button", "Tirar", "discreto");
+    t.type = "button"; t.setAttribute("aria-label", `Tirar ${h.titulo} da base`);
+    t.onclick = async () => {
+      t.disabled = true; $("#erro-base").textContent = "";
+      await pedir(`/api/base/${h.id}`, { method: "DELETE" }).catch(e => $("#erro-base").textContent = e.message);
+      verBase();
+    };
+    li.append(novo("span", h.titulo), t); return li;
+  }));
+}
+$("#base-ficha").genero.onchange = verBase;
+$("#base-ficha").onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target, arquivos = [...f.arquivos.files], genero = f.genero.value, falhas = [], botao = $("#base-medir");
+  if (!arquivos.length) { $("#erro-base").textContent = "Escolha uma ou mais músicas primeiro."; return; }
+  botao.disabled = f.genero.disabled = f.arquivos.disabled = true; $("#erro-base").textContent = "";
+  for (const [i, a] of arquivos.entries()) {
+    $("#base-situacao").textContent = `Medindo ${i + 1} de ${arquivos.length}: ${a.name}`;
+    const dados = new FormData(); dados.set("genero", genero); dados.set("arquivo", a);
+    try { await pedir("/api/base", { method: "POST", body: dados }); } catch (erro) { falhas.push(`${a.name}: ${erro.message}`); }
+  }
+  botao.disabled = f.genero.disabled = f.arquivos.disabled = false; f.arquivos.value = "";
+  $("#erro-base").textContent = falhas.join("\n");
+  verBase();
+};
+verBase();
 historico();
 </script>
 </body>
