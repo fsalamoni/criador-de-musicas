@@ -11,7 +11,7 @@ import pytest
 import soundfile
 from fastapi.testclient import TestClient
 
-from analisador import ia, motor, servidor, sugestoes, versos
+from analisador import hits, ia, motor, servidor, sugestoes, versos
 
 SR = 22050
 
@@ -453,3 +453,55 @@ def test_versos_da_ia_sao_conferidos_e_escolhidos_um_a_um(cliente, musica, ia_fa
     while (s := cliente.get("/api/ia").json())["estado"] == "ouvindo":
         time.sleep(0.1)
     assert s["estado"] == "erro" and "raio-x.log" in s["erro"]
+
+
+def hit(**outros):
+    return {"bpm": 120, "duracao": 200, "entrada_voz": 8, "primeiro_refrao": 45, "refroes": 3, "destaque": 2, "forca5": -6, "forca30": -4,
+            "firmeza": 0.4, "ataques_por_s": 3, "brilho": 2000, "lufs": -9} | outros
+
+
+def test_comparacao_com_os_hits():
+    base = [hit(bpm=100 + 4 * i, duracao=180 + 5 * i, entrada_voz=None if i == 0 else 4 + i) for i in range(12)]
+    assert hits.comparar(hit(), base[:9]) == (None, [])
+    comum, _ = hits.comparar(hit(), base)
+    assert comum["valor"] == 1
+    estranha, tabela = hits.comparar(hit(duracao=420, bpm=60, entrada_voz=60, brilho=600), base)
+    assert estranha["valor"] == 0 and "metade dos hits fica de" in estranha["dica"]
+    assert {x["nome"] for x in tabela if not x["dentro"]} == {"Duração", "Andamento", "Entrada da voz", "Brilho do som"}
+    sem_voz, tabela = hits.comparar(hit(entrada_voz=None), base)
+    assert sem_voz["valor"] == 1 and "Entrada da voz" not in {x["nome"] for x in tabela}
+
+
+def test_base_de_hits_guarda_so_numeros_e_entra_na_nota(cliente, musica):
+    def enviar(rota, **dados):
+        with musica.open("rb") as f:
+            return cliente.post(rota, files={"arquivo": ("03 - Teste.wav", f)}, data=dados)
+
+    assert enviar("/api/base", genero="Outro").status_code == 422
+    item = enviar("/api/base", genero="Rock").json()
+    enviar("/api/base", genero="Rock")
+    assert cliente.get("/api/base").json()["hits"] == [{"id": item["id"], "titulo": "Teste", "genero": "Pop e rock nacional"}]
+    pasta = servidor.PASTA / "base de hits"
+    assert [p.name for p in pasta.iterdir()] == [f"{item['id']}.json"]
+    for i in range(10):
+        (pasta / f"{i:032x}.json").write_text(json.dumps(item | {"id": f"{i:032x}"}))
+    (pasta / "lixo.json").write_text("[]")
+    r = enviar("/api/analises", genero="Pop").json()
+    assert r["base"] == {"genero": "Pop e rock nacional", "hits": 10, "minimo": 10}  # ela mesma não conta
+    assert r["peso_avaliado"] == 100 and len(r["comparacao"]) >= 8
+    assert enviar("/api/analises", genero="Funk").json()["peso_avaliado"] == 80
+    assert cliente.delete(f"/api/base/{item['id']}").status_code == 204
+    assert cliente.delete(f"/api/base/{item['id']}").status_code == 404
+
+
+@pytest.mark.skipif(os.name == "nt", reason="o nvidia-smi de mentira é um script com shebang")
+def test_placa_cheia_nao_abre_a_ia(cliente, musica, ia_falsa, tmp_path, monkeypatch):
+    preparar, diario = ia_falsa
+    preparar(RESPONDER)
+    programa = tmp_path / "nvidia-smi"
+    programa.write_text("#!/bin/sh\necho 4096\n")
+    programa.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    s = pedir_ia(cliente, musica)
+    assert s["estado"] == "erro" and "4 GB livres" in s["erro"]
+    assert diario.read_text() == "ligado desligado ligado"

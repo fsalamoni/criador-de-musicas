@@ -3,6 +3,7 @@
 O áudio fica só em arquivo temporário enquanto é analisado. O que se guarda é o relatório.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -21,7 +22,7 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFil
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import ia, motor, sugestoes, versos
+from . import hits, ia, motor, sugestoes, versos
 
 PASTA = Path(os.environ.get("ANALISADOR_PASTA", Path.home() / "Analisador de hits"))
 LIMITE = 200 * 1024 * 1024
@@ -76,6 +77,57 @@ def guardar(relatorio):
     (PASTA / f"{relatorio['id']}.json").write_text(json.dumps(relatorio, ensure_ascii=False), encoding="utf-8")
 
 
+def marca_do_arquivo(caminho):
+    with caminho.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()[:32]
+
+
+def ler_base():
+    itens = []
+    for arquivo in (PASTA / "base de hits").glob("*.json"):
+        try:
+            item = json.loads(arquivo.read_text(encoding="utf-8"))
+            if {"id", "titulo", "genero"} <= item.keys() and {c[0] for c in hits.CAMPOS} <= item["numeros"].keys():
+                itens.append(item)
+        except (ValueError, KeyError, TypeError, AttributeError, OSError):
+            continue  # arquivo estranho na pasta não pode derrubar a análise
+    return sorted(itens, key=lambda x: x["titulo"].lower())
+
+
+@app.get("/api/base")
+def ver_base():
+    return {"minimo": hits.MINIMO, "hits": [{c: h[c] for c in ("id", "titulo", "genero")} for h in ler_base()]}
+
+
+@app.post("/api/base")
+def juntar_a_base(arquivo: Annotated[UploadFile, File()], genero: Annotated[str, Form(max_length=60)]):
+    """Mede um hit que a pessoa tem e guarda só os números. O mesmo arquivo de novo troca o registro anterior."""
+    if not hits.grupo(genero.strip()):
+        raise HTTPException(422, "Escolha o gênero da base.")
+    with tempfile.TemporaryDirectory() as pasta:
+        caminho = Path(pasta) / "musica"
+        with caminho.open("wb") as destino:
+            shutil.copyfileobj(arquivo.file, destino)
+        try:
+            with uma_por_vez:
+                numeros = motor.avaliar(motor.medir(*motor.ler(caminho)))["numeros"]
+        except motor.ErroDeAudio as erro:
+            raise HTTPException(422, str(erro)) from None
+        item = {"id": marca_do_arquivo(caminho), "titulo": sem_numero_da_faixa(Path(arquivo.filename or "Sem título").stem),
+                "genero": hits.grupo(genero.strip()), "numeros": numeros}
+    (PASTA / "base de hits").mkdir(parents=True, exist_ok=True)
+    (PASTA / "base de hits" / f"{item['id']}.json").write_text(json.dumps(item, ensure_ascii=False), encoding="utf-8")
+    return item
+
+
+@app.delete("/api/base/{codigo}", status_code=204)
+def tirar_da_base(codigo: str):
+    caminho = PASTA / "base de hits" / f"{codigo}.json"
+    if not re.fullmatch(r"[0-9a-f]{32}", codigo) or not caminho.is_file():
+        raise HTTPException(404, "Este hit não está mais na base.")
+    caminho.unlink()
+
+
 @app.get("/")
 def pagina():
     return FileResponse(Path(__file__).with_name("pagina.html"), headers={"Cache-Control": "no-cache"})
@@ -112,6 +164,7 @@ def criar(
             caminho = Path(pasta) / "musica"
             with caminho.open("wb") as destino:
                 shutil.copyfileobj(arquivo.file, destino)
+            dados["marca"] = marca_do_arquivo(caminho)
             dados["do_arquivo"] = "" if instrumental or letra.strip() else motor.letra_do_arquivo(caminho)
             try:
                 with uma_por_vez:
@@ -139,13 +192,17 @@ def relatar(medidas, dados, voz, refroes, ouvido=None):
     if not dados["instrumental"] and not letra.strip():
         letra = dados["do_arquivo"] or ouvido["letra"]
         da_ia["letra"] = bool(letra) and not dados["do_arquivo"]
+    genero = hits.grupo(dados["genero"])
+    base = [h["numeros"] for h in ler_base() if h["genero"] == genero and h["id"] != dados["marca"]]  # não se compara com ela mesma
     relatorio = motor.avaliar(
         medidas, letra=motor.medir_letra(letra, dados["titulo"]), titulo=dados["titulo"],
-        instrumental=dados["instrumental"], voz_em=voz, refroes_em=refroes or ouvido["refroes"])
+        instrumental=dados["instrumental"], voz_em=voz, refroes_em=refroes or ouvido["refroes"],
+        comparar=lambda numeros: hits.comparar(numeros, base))
     relatorio |= {
         "id": uuid.uuid4().hex,
         "titulo": dados["titulo"],
         "genero": dados["genero"],
+        "base": {"genero": genero, "hits": len(base), "minimo": hits.MINIMO},
         "letra": letra,
         "letra_do_arquivo": bool(dados["do_arquivo"]),
         "letra_da_ia": da_ia["letra"],
@@ -210,7 +267,7 @@ def escrever_versos(codigo, letra):
         with tempfile.TemporaryDirectory() as pasta:
             entrada = Path(pasta) / "letra.txt"
             entrada.write_text(letra, encoding="utf-8")
-            resposta, erro = ia.chamar(versos.comando(entrada), entrada, versos.PASTA / "raio-x.log", lambda passo: escuta.update(passo=passo))
+            resposta, erro = ia.chamar(versos.comando(entrada), entrada, versos.PASTA / "raio-x.log", lambda passo: escuta.update(passo=passo), memoria_mb=7600)
         if "versos" not in resposta:
             raise ia.ErroDaIA(" ".join(filter(None, [erro or "A IA parou sem responder.", resposta["aviso"]])))
         with trocar_versos:

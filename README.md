@@ -39,14 +39,22 @@ Com uma IA de letras instalada, o relatório ganha **Pedir versos à IA**. Ela a
 | --- | --- | --- |
 | Começo que segura | 25 | entrada da voz, primeiro refrão, força dos 5 e dos 30 segundos iniciais |
 | Refrão e repetição | 20 | quantidade e destaque do refrão; repetição e título, se a letra for enviada |
-| Parecida, mas não igual | 20 | distância dos hits do gênero (**ainda sem base**, fica fora da conta) |
+| Parecida, mas não igual | 20 | distância dos hits do gênero, medidos por você (ver abaixo) |
 | Energia e clima | 15 | firmeza da batida, movimento, brilho |
 | Trecho para vídeo | 10 | força do melhor trecho de 15 segundos |
 | Qualidade técnica | 10 | volume, pico real, distorção, som em mono |
 
-Enquanto o bloco de gênero não tem base, a nota usa os outros 80 pontos e é convertida para 100. Os pesos e limites são uma proposta inicial, ainda não testada contra hits brasileiros. Cada medida do relatório diz se a referência vem de estudo, norma, convenção do mercado ou estimativa nossa. As fontes estão no [documento da pesquisa](https://claude.ai/artifact/Wu8aLdXouUtx1zjwRwbYwK).
+Enquanto a base do gênero tem menos de 10 hits, a nota usa os outros 80 pontos e é convertida para 100. Os pesos e limites são uma proposta inicial, ainda não testada contra hits brasileiros. Cada medida do relatório diz se a referência vem de estudo, norma, convenção do mercado ou estimativa nossa. As fontes estão no [documento da pesquisa](https://claude.ai/artifact/Wu8aLdXouUtx1zjwRwbYwK).
 
 Antes dos blocos, o relatório traz um resumo (ponto forte, maior risco, o que fazer primeiro), os melhores 30 segundos, a frase mais repetida da letra e três checagens de gravação: volume, duração e refrão cedo. Nada disso muda a nota.
+
+### Base de hits
+
+O Raio-X não traz músicas nem números de ninguém. Em **Base de hits para comparar**, na tela inicial, você junta os hits que tem no computador. Cada um é medido com a mesma régua da sua música, e só os números ficam guardados, na pasta `base de hits` dos relatórios. Pop e rock usam uma base só.
+
+Com 10 hits ou mais, o bloco "Parecida, mas não igual" entra na nota. Ela é cheia quando pelo menos 1 em cada 4 hits é tão diferente do comum quanto a sua música, e cai quando ela foge mais que isso. Ser parecida demais não tira pontos, porque estas medidas não dizem se há cópia. Os refrões e a entrada da voz dos hits são estimados pelo sistema, sem correção.
+
+Use arquivos que você tem o direito de usar. A lei brasileira não tem uma exceção clara para medir músicas com fim comercial: consulte um advogado antes de vender um produto com uma base pronta.
 
 ### Limites conhecidos
 
@@ -59,7 +67,7 @@ Antes dos blocos, o relatório traz um resumo (ponto forte, maior risco, o que f
 
 ## Desenvolvimento
 
-`uv run pytest` roda os testes (uns 40 segundos, sem rede nem placa de vídeo). `analisador/motor.py` mede e dá a nota, `servidor.py` é a API local e `pagina.html` é a tela. `sugestoes.py` faz as sugestões de letra e o prompt. `ia.py` pausa o ACE Music e chama a IA, que roda em `ia_modelo.py` com o Python dela. `versos.py` pede os versos ao llama.cpp. Os testes usam IAs de mentira.
+`uv run pytest` roda os testes (uns 40 segundos, sem rede nem placa de vídeo). `analisador/motor.py` mede e dá a nota, `servidor.py` é a API local e `pagina.html` é a tela. `hits.py` compara com a base. `sugestoes.py` faz as sugestões de letra e o prompt. `ia.py` pausa o ACE Music e chama a IA, que roda em `ia_modelo.py` com o Python dela. `versos.py` pede os versos ao llama.cpp. Os testes usam IAs de mentira.
 
 ## Plataforma anterior
 
